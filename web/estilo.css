@@ -825,3 +825,11 @@ body.limpio .chip.ok { color: #8fa6bd; }
 body.limpio .cajon input[type=checkbox], body.limpio .cajon input[type=range] { accent-color: var(--tinte); }
 body.limpio .sugerencias button:hover { border-color: rgba(159, 180, 204, .4); }
 body.lateral.lateral .subtitulo .usuario { color: #8fa1b4; }
+
+/* la conversación bajo la isla, con su mismo aspecto: esquinas bien redondas y un borde fino que las dibuja
+   (la ventana se recorta con el mismo radio en scripts/jarvis_lateral.pyw) */
+body.lateral.lateral::after {
+  display: block; content: ""; position: fixed; inset: 0; width: auto; z-index: 100; pointer-events: none;
+  border: 1px solid rgba(255, 255, 255, .11); border-radius: 24px; background: none; opacity: 1;
+}
+body.lateral.lateral .barra-inf { border-radius: 22px; margin: 0 14px 14px; }

@@ -21,7 +21,7 @@ RAIZ = Path(__file__).resolve().parent.parent
 PREFS = RAIZ / "data" / "lateral.json"
 TITULO = "JARVIS lateral"  # document.title del modo lateral en web/app.js
 ANCHO_PANEL, ALTO_PANEL = 440, 660
-RADIO = 16   # esquinas de la conversación, como las de la isla
+RADIO = 24   # esquinas de la conversación: bien redondas (el borde lo dibuja la página, ver estilo.css)
 
 user32, gdi32 = ctypes.windll.user32, ctypes.windll.gdi32
 # sin esto, HWND_TOPMOST (-1) y los estilos viajan como enteros de 32 bits y Windows los rechaza
@@ -33,7 +33,29 @@ user32.GetWindowLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int]
 user32.SetWindowLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_ssize_t]
 user32.SetWindowRgn.argtypes = [wintypes.HWND, wintypes.HANDLE, wintypes.BOOL]
 user32.IsZoomed.argtypes = [wintypes.HWND]
+user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.c_void_p]
+user32.AttachThreadInput.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.BOOL]
+
+
+def proceso(hwnd: int) -> int:
+    pid = wintypes.DWORD(0)
+    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    return pid.value
+
+
+def dar_foco(hwnd: int):
+    """Windows no deja que cualquiera robe el foco: se une un momento a la ventana que lo tiene y se lo pasa."""
+    actual = user32.GetForegroundWindow()
+    hilo_actual = user32.GetWindowThreadProcessId(actual, None) if actual else 0
+    propio = ctypes.windll.kernel32.GetCurrentThreadId()
+    unido = hilo_actual and hilo_actual != propio and user32.AttachThreadInput(propio, hilo_actual, True)
+    user32.keybd_event(0x12, 0, 0, 0)  # un Alt «fantasma» también ayuda a que Windows ceda el foco
+    user32.SetForegroundWindow(hwnd)
+    user32.keybd_event(0x12, 0, 2, 0)
+    if unido:
+        user32.AttachThreadInput(propio, hilo_actual, False)
 gdi32.CreateRoundRectRgn.restype = wintypes.HANDLE
+gdi32.CreateRectRgn.restype = wintypes.HANDLE
 try:
     ctypes.windll.shcore.SetProcessDpiAwareness(2)  # coordenadas en píxeles reales, iguales a las de Windows
 except (AttributeError, OSError):
@@ -182,7 +204,15 @@ class Lateral:
         """Solo se ve la parte de arriba de la ventana, de alto h: así parece que se desenrolla desde la isla."""
         m = getattr(self, "_marco", {"arriba": 0, "lados": 0, "abajo": 0})
         user32.SetWindowRgn(self.hwnd, gdi32.CreateRoundRectRgn(m["lados"], m["arriba"], m["lados"] + w + 1, m["arriba"] + max(1, h) + 1,
-                                                                 RADIO * 2, RADIO * 2), True)
+                                                                 round(RADIO * ESCALA) * 2, round(RADIO * ESCALA) * 2), True)
+
+    def sin_recorte(self) -> bool:
+        """Edge a veces quita el recorte al tomar el foco: entonces asoma su barra de título y las esquinas salen cuadradas."""
+        rgn = gdi32.CreateRectRgn(0, 0, 0, 0)
+        try:
+            return user32.GetWindowRgn(self.hwnd, rgn) == 0  # ERROR: la ventana no tiene recorte
+        finally:
+            gdi32.DeleteObject(rgn)
 
     def asegurar_panel(self) -> int:
         self.hwnd = self.hwnd if self.hwnd and user32.IsWindow(self.hwnd) else buscar_panel()
@@ -268,11 +298,11 @@ class Lateral:
         self.abierto = True
         self.isla.encima()  # la isla queda por encima de la conversación
         self.desenrollar(0.0, 1.0, w, h, 0.28)
-        user32.keybd_event(0x12, 0, 0, 0)  # un Alt «fantasma» deja a Windows ceder el foco
-        user32.SetForegroundWindow(hwnd)
-        user32.keybd_event(0x12, 0, 2, 0)
+        dar_foco(hwnd)
+        self.recortar(w, h)  # al tomar el foco Edge puede haberlo quitado
         self.fuera_desde = None
         self.mostrado = time.time()
+        self.tuvo_foco = False
 
     def esconder(self):
         if self.hwnd and user32.IsWindow(self.hwnd) and user32.IsWindowVisible(self.hwnd):
@@ -305,6 +335,9 @@ class Lateral:
             if self.abierto:
                 if not (self.hwnd and user32.IsWindow(self.hwnd)) or not user32.IsWindowVisible(self.hwnd):
                     self.abierto = False  # la cerraron (Alt+F4)
+                elif self.sin_recorte():
+                    _, _, w, h = self.rect_panel()
+                    self.recortar(w, h)
                 elif user32.IsZoomed(self.hwnd):
                     # maximizada (Win+↑): Edge encoge su contenido y no cabe
                     user32.ShowWindow(self.hwnd, SW_RESTORE)
@@ -314,8 +347,12 @@ class Lateral:
                     self.recortar(w, h)
                 elif not self.prefs["fijo"] and time.time() - self.mostrado > 1.5:  # al abrir, Edge a veces pasa el foco a otra ventana suya un instante
                     activa = user32.GetForegroundWindow()
-                    propia = activa in (self.hwnd, self.isla.hwnd())
-                    if propia or not activa:
+                    # Edge a veces pasa el foco a otra ventana interna suya: cuenta como la conversación
+                    propia = activa in (self.hwnd, self.isla.hwnd()) or (activa and proceso(activa) == proceso(self.hwnd))
+                    if activa == self.hwnd:
+                        self.tuvo_foco = True
+                    # solo se guarda si llegó a tener el foco y lo perdió: si Windows no se lo dio, no la cierra por eso
+                    if propia or not activa or not getattr(self, "tuvo_foco", False):
                         self.fuera_desde = None
                     elif self.fuera_desde is None:
                         self.fuera_desde = time.time()
