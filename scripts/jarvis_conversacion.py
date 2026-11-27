@@ -3,8 +3,9 @@
 Del mismo gris que la isla, con esquinas redondas y un borde fino. Muestra la charla mientras llega, habla con la voz de
 JARVIS (Alonso; Piper si no hay internet, por /api/tts), escucha con el micrófono de Windows (MCI, sin instalar nada) y pide permiso para lo
 peligroso. Siempre está conectada al núcleo, aunque esté guardada: así dice los avisos, los recordatorios y atiende
-el dictado (Win+Shift+K) y la tecla rombo. El calendario de la semana se ve aquí mismo; los visuales y los tableros, en
-el visor (scripts/jarvis_visor.py), pegado al lado. Nada se abre en un navegador.
+el dictado (Win+Shift+K) y la tecla rombo. El calendario de la semana se ve aquí mismo, y los visuales y los tableros
+también: la ventana se ensancha y el visor (scripts/jarvis_visor.py) aparece dentro, a la izquierda del chat.
+Nada se abre en un navegador.
 La abre scripts/jarvis_lateral.pyw (mismo proceso que la isla).
 """
 import ctypes
@@ -95,7 +96,9 @@ class Conversacion:
         self.e = user32.GetDpiForSystem() / 96 if hasattr(user32, "GetDpiForSystem") else 1.0
         e = self.e
         # en pantallas bajas se encoge toda la ventana (no se recorta: la barra de escribir siempre se ve)
-        self.W, self.H = round(440 * e), max(round(320 * e), min(round(620 * e), alto_max))
+        # CW: la columna del chat; dx: lo que se ensancha a su izquierda cuando el visor muestra algo
+        self.CW, self.H = round(440 * e), max(round(320 * e), min(round(620 * e), alto_max))
+        self.W, self.dx, self._fondos = self.CW, 0, {}
         self.entrada_q: queue.Queue = queue.Queue()
         self.salida_q: queue.Queue = queue.Queue()
         self.voz_q: queue.Queue = queue.Queue()
@@ -128,7 +131,7 @@ class Conversacion:
         self.fondo_img = self._redondeado(self.W, self.H, round(24 * e), C["fondo"], C["borde"])
         self.fondo_id = self.c.create_image(0, 0, image=self.fondo_img, anchor="nw")
         # barra de arriba: nueva conversación, calendario, voz
-        self._icono(self.W - 104 * e, 26 * e, "nueva", self.nueva)
+        self.btn_nueva = self._icono(self.W - 104 * e, 26 * e, "nueva", self.nueva)
         self.btn_cal = self._icono(self.W - 70 * e, 26 * e, "calendario", self.alternar_calendario)
         self.btn_voz = self._icono(self.W - 36 * e, 26 * e, "voz", self.alternar_mudo)
         self.orbe_c = (self.W / 2, 74 * e)
@@ -158,7 +161,7 @@ class Conversacion:
         # barra de escribir: una píldora con el texto, el micrófono y enviar
         y = self.H - 74 * e
         self.caja_img = self._redondeado(round(self.W - 28 * e), round(56 * e), round(22 * e), C["caja"], None, fondo=C["fondo"])
-        self.c.create_image(14 * e, y, image=self.caja_img, anchor="nw")
+        self.caja_id = self.c.create_image(14 * e, y, image=self.caja_img, anchor="nw")
         self.entrada = tk.Entry(v, bg=C["caja"], fg=C["texto"], insertbackground=C["texto"], font=self.f, bd=0,
                                 highlightthickness=0, relief="flat")
         self.entrada.place(x=34 * e, y=y + 15 * e, width=self.W - 140 * e, height=26 * e)
@@ -175,6 +178,28 @@ class Conversacion:
         self.cargar_historial()
         v.after(100, self.atender)
         v.after(60, self.animar)
+
+    def _disponer(self):
+        """Ubica todo para el ancho actual: el chat siempre es la columna de la derecha; a su izquierda, el visor."""
+        e, dx = self.e, self.dx
+        self.W = self.CW + dx
+        self.c.configure(width=self.W, height=self.H)
+        if self.W not in self._fondos:
+            self._fondos[self.W] = self._redondeado(self.W, self.H, round(24 * e), C["fondo"], C["borde"])
+        self.c.itemconfigure(self.fondo_id, image=self._fondos[self.W])
+        for item, desde_derecha in ((self.btn_nueva, 104), (self.btn_cal, 70), (self.btn_voz, 36)):
+            self.c.coords(item, self.W - desde_derecha * e, 26 * e)
+        self.orbe_c = (dx + self.CW / 2, 74 * e)
+        y = self.H - 74 * e
+        self.t.place(x=dx + 24 * e, y=118 * e, width=self.CW - 48 * e, height=self.H - 128 * e - 74 * e)
+        self.c.coords(self.caja_id, dx + 14 * e, y)
+        self.entrada.place(x=dx + 34 * e, y=y + 15 * e, width=self.CW - 140 * e, height=26 * e)
+        self.c.coords(self.btn_mic, self.W - 84 * e, y + 28 * e)
+        self.c.coords(self.btn_enviar, self.W - 46 * e, y + 28 * e)
+        if self.cal_visible:
+            self.cal.place(x=dx + 20 * e, y=52 * e, width=self.CW - 40 * e, height=self.H - 52 * e - 90 * e)
+        if self.pendiente:
+            self.permiso.place(x=dx + 24 * e, y=self.H - 124 * e, width=self.CW - 48 * e, height=44 * e)
 
     # ---------- dibujo ----------
     def _redondeado(self, w, h, r, relleno, borde, fondo=CLAVE):
@@ -250,7 +275,7 @@ class Conversacion:
     def mostrar_calendario(self, desde: str = ""):
         e = self.e
         self.cal_desde, self.cal_visible, self.cal_agregando, self.cal_serie = desde, True, None, None
-        self.cal.place(x=20 * e, y=52 * e, width=self.W - 40 * e, height=self.H - 52 * e - 90 * e)
+        self.cal.place(x=self.dx + 20 * e, y=52 * e, width=self.CW - 40 * e, height=self.H - 52 * e - 90 * e)
         self.c.itemconfigure(self.btn_cal, fill=C["tinte"])
         self.cal_cargar()
         self.v.after(5000, self._cal_al_dia)
@@ -338,7 +363,7 @@ class Conversacion:
         fila.pack(fill="x", pady=(round(4 * e), 0))
         if self.cal_serie == (fecha, item["id"]):  # algo que se repite: que se note si se quita un día o todos
             tk.Label(fila, text=f"¿Quitar «{item['texto']}»?", bg=fondo, fg=C["texto"], font=self.f_sub, anchor="w",
-                     justify="left", wraplength=self.W - 100 * e).pack(fill="x")
+                     justify="left", wraplength=self.CW - 100 * e).pack(fill="x")
             botones = tk.Frame(fila, bg=fondo)
             botones.pack(fill="x", pady=(round(4 * e), 0))
             for texto, datos in (("Solo este día", {"accion": "quitar", "id": item["id"], "fecha": fecha}),
@@ -354,7 +379,7 @@ class Conversacion:
         marca.bind("<Button-1>", lambda _e: self.cal_hacer({"accion": "marcar", "id": item["id"], "fecha": fecha, "hecha": not item["hecha"]}))
         texto = (f"{item['hora']}  " if item["hora"] else "") + item["texto"] + ("  ↻" if item["repite"] else "")
         tk.Label(fila, text=texto, bg=fondo, fg=C["tenue"] if item["hecha"] else C["texto"], font=self.f_hecha if item["hecha"] else self.f_sub,
-                 anchor="w", justify="left", wraplength=self.W - 170 * e).pack(side="left", fill="x", expand=True, padx=round(6 * e))
+                 anchor="w", justify="left", wraplength=self.CW - 170 * e).pack(side="left", fill="x", expand=True, padx=round(6 * e))
         quitar = tk.Label(fila, text="×", bg=fondo, fg=C["tenue"], font=self.f_sub, cursor="hand2")
         quitar.pack(side="right")
         quitar.bind("<Button-1>", lambda _e: self._cal_quitar(fecha, item))
@@ -453,6 +478,9 @@ class Conversacion:
                 self.evento(self.entrada_q.get_nowait())
         except queue.Empty:
             pass
+        visor = getattr(self, "visor", None)
+        if visor and visor.poll() is not None:  # lo cerraron con su ✕ (o Esc): la ventana vuelve a su tamaño
+            self.cerrar_visor()
         self.v.after(40, self.atender)
 
     def evento(self, ev: dict):
@@ -499,7 +527,7 @@ class Conversacion:
             self.pendiente = ev["id"]
             args = ", ".join(f"{k}: {str(v)[:60]}" for k, v in (ev.get("args") or {}).items())
             self.p_texto.configure(text=f"¿Lo autorizas? {ev.get('nombre', '').replace('_', ' ')}" + (f" ({args})" if args else ""))
-            self.permiso.place(x=24 * self.e, y=self.H - 124 * self.e, width=self.W - 48 * self.e, height=44 * self.e)
+            self.permiso.place(x=self.dx + 24 * self.e, y=self.H - 124 * self.e, width=self.CW - 48 * self.e, height=44 * self.e)
             self.abrir()
         elif tipo in ("anuncio", "recordatorio", "explicacion"):
             self.escribir(ev.get("texto", ""), "aviso" if tipo == "recordatorio" else "jarvis")
@@ -535,6 +563,8 @@ class Conversacion:
             self.abrir()
             self.abrir_visual(ev)
             self._enlace(f"◈ {ev.get('titulo') or 'Visual'} · ver", lambda: self.abrir_visual(ev))
+        elif tipo == "_visor":
+            self._incrustar(ev["hwnd"], ev["proceso"])
         elif tipo == "_qr":
             if ev.get("error"):
                 self.escribir(ev["error"], "nota")
@@ -581,29 +611,68 @@ class Conversacion:
 
     # ---------- el visor: visuales y tableros al lado de la conversación, sin navegador ----------
     def abrir_visor(self, titulo: str, url: str | None = None, archivo: Path | None = None):
-        self.cerrar_visor()
+        """Lo que no es texto (visuales, tableros) se ve aquí mismo: la ventana se ensancha y a la izquierda del chat
+        aparece el visor (el motor web de Windows, incrustado en esta ventana)."""
+        self.cerrar_visor(encoger=False)
         e = self.e
-        x, y = self.v.winfo_rootx(), self.v.winfo_rooty()
-        if not self.v.winfo_viewable():  # guardada: se calcula dónde quedará al abrirse
-            x, y = (user32.GetSystemMetrics(0) - self.W) // 2, round(52 * e)
-        ancho = min(round(780 * e), x - round(28 * e))
-        izquierda = ancho >= round(420 * e)
-        if not izquierda:  # sin espacio a la izquierda (pantalla angosta): a la derecha
-            ancho = min(round(780 * e), user32.GetSystemMetrics(0) - (x + self.W) - round(28 * e))
-        vx = x - ancho - round(12 * e) if izquierda else x + self.W + round(12 * e)
-        # pywebview mide en píxeles lógicos (a escala 100 %): se convierte desde los reales de la pantalla
-        lugar = (vx, y, max(ancho, round(360 * e)), self.H)
-        orden = [str(RAIZ / ".venv" / "Scripts" / "pythonw.exe"), str(RAIZ / "scripts" / "jarvis_visor.py"), "--titulo", titulo]
-        for nombre, valor in zip(("--x", "--y", "--ancho", "--alto"), lugar):
-            orden += [nombre, str(round(valor / e))]
+        ancho = max(round(360 * e), min(round(780 * e), user32.GetSystemMetrics(0) - self.CW - round(40 * e)))
+        self.cambiar_ancho(ancho)
+        self.marco_visor = tk.Frame(self.v, bg=C["fondo"])
+        self.marco_visor.place(x=14 * e, y=14 * e, width=ancho - 14 * e, height=self.H - 28 * e)
+        self.v.update_idletasks()
+        w, h = self.marco_visor.winfo_width(), self.marco_visor.winfo_height()
+        # nace fuera de la pantalla y en cuanto avisa cuál es su ventana, se mete en el marco
+        orden = [str(RAIZ / ".venv" / "Scripts" / "pythonw.exe"), str(RAIZ / "scripts" / "jarvis_visor.py"), "--titulo", titulo,
+                 "--incrustado", "--x", "-6000", "--y", "0", "--ancho", str(round(w / e)), "--alto", str(round(h / e))]
         orden += ["--url", url] if url else ["--archivo", str(archivo)]
-        self.visor = subprocess.Popen(orden, cwd=RAIZ, creationflags=0x08000000)
+        self.visor = subprocess.Popen(orden, cwd=RAIZ, creationflags=0x08000000, stdout=subprocess.PIPE, text=True)
+        visor = self.visor
 
-    def cerrar_visor(self):
+        def esperar_ventana():
+            for linea in visor.stdout:
+                if linea.startswith("ventana "):
+                    self.entrada_q.put({"type": "_visor", "hwnd": int(linea.split()[1]), "proceso": visor})
+                    return
+        threading.Thread(target=esperar_ventana, daemon=True).start()
+
+    def _incrustar(self, hwnd: int, proceso):
+        if proceso is not getattr(self, "visor", None) or not getattr(self, "marco_visor", None):
+            return  # ya se cerró o se abrió otro
+        marco = self.marco_visor.winfo_id()
+        estilo = user32.GetWindowLongW(hwnd, -16)
+        user32.SetWindowLongW(hwnd, -16, (estilo & ~0x80C40000) | 0x40000000)  # sin marco ni «popup»: hija de esta ventana
+        user32.SetParent(hwnd, marco)
+        self._visor_hwnd = hwnd
+        self._ajustar_visor()
+        user32.ShowWindow(hwnd, 5)
+
+    def _ajustar_visor(self, _e=None):
+        hwnd = getattr(self, "_visor_hwnd", 0)
+        if hwnd and getattr(self, "marco_visor", None):
+            w, h = self.marco_visor.winfo_width(), self.marco_visor.winfo_height()
+            user32.MoveWindow(hwnd, 0, 0, w, h, True)
+            r = round(32 * self.e)  # esquinas redondas, como la ventana que lo contiene
+            user32.SetWindowRgn(hwnd, ctypes.windll.gdi32.CreateRoundRectRgn(0, 0, w + 1, h + 1, r, r), True)
+
+    def cerrar_visor(self, encoger: bool = True):
         visor = getattr(self, "visor", None)
         if visor and visor.poll() is None:
             visor.terminate()
-        self.visor = None
+        self.visor, self._visor_hwnd = None, 0
+        if getattr(self, "marco_visor", None):
+            self.marco_visor.destroy()
+            self.marco_visor = None
+        if encoger and self.dx:
+            self.cambiar_ancho(0)
+
+    def cambiar_ancho(self, dx: int):
+        """Se ensancha (o vuelve a su tamaño) hacia los dos lados, siempre centrada bajo la isla."""
+        centro = self.v.winfo_rootx() + self.W // 2 if self.v.winfo_viewable() else user32.GetSystemMetrics(0) // 2
+        y = self.v.winfo_rooty()
+        self.dx = dx
+        self._disponer()
+        if self.v.winfo_viewable():
+            self.v.geometry(f"{self.W}x{self.v.winfo_height()}+{centro - self.W // 2}+{y}")
 
     def pids_visor(self) -> set[int]:
         """El visor y sus hijos: el pythonw del entorno arranca el Python de verdad como un proceso aparte."""

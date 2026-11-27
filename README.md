@@ -112,9 +112,9 @@ sigue permitiendo: `scripts/desplegar_casaos.ps1` (desde PowerShell) lo sube con
 
 Nada se abre en una página aparte: todo se ve dentro de JARVIS.
 - **Lienzo visual**: cuando ver ayuda más que oír («muéstrame cómo está el PC», «explícame a fondo…») JARVIS dibuja
-  medidores, diagramas, pasos o comparaciones. En el PC salen en el **visor**, una ventana redonda pegada al lado de la
-  conversación (`scripts/jarvis_visor.py`), aislados: sin acceso a internet ni a nada más. ✕ o Esc lo cierran, y en la
-  charla queda un «◈ … · ver» para volver a abrirlo.
+  medidores, diagramas, pasos o comparaciones. En el PC salen en el **visor**, dentro de la misma ventana de la
+  conversación: se ensancha y lo muestra a la izquierda del chat (`scripts/jarvis_visor.py`), aislado, sin acceso a
+  internet ni a nada más. ✕ o Esc lo cierran y la ventana vuelve a su tamaño; en la charla queda un «◈ … · ver».
 - Los **tableros de análisis** también se abren en el visor, con todo lo que hacen (mover, conectar, responderle).
 - El **calendario** de la semana se ve dentro de la misma conversación (el botón 📅 o «muéstrame la semana»): ahí
   agregas, marcas y quitas tareas. El **QR para el celular** aparece en la conversación.
