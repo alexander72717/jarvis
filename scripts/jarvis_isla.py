@@ -1,9 +1,10 @@
-"""La isla de JARVIS: una cápsula arriba al centro de la pantalla, con el aspecto de Windows 11 (esquinas y sombra del
-sistema, tu tema claro u oscuro y tu color de acento). Muestra lo que vale la pena ver de un vistazo: lo que suena,
-lo próximo de tu día, los avisos y cuando JARVIS te escucha. Al pasar el ratón crece con más detalle y controles.
+"""La isla de JARVIS: lo único de JARVIS que se ve en el PC. Una cápsula gris arriba al centro de la pantalla, con el
+aspecto de Windows 11 (esquinas y sombra del sistema, tu tema claro u oscuro). Muestra lo que vale la pena ver de un
+vistazo: lo que suena, lo próximo de tu día, los avisos y cuando JARVIS te escucha; sin nada de eso, queda en reposo
+como una cápsula pequeña. Al pasar el ratón crece con más detalle y controles; un clic despliega la conversación.
 
-No hay nada relevante: no se ve. Juego o presentación a pantalla completa: tampoco.
-La abre scripts/jarvis_lateral.pyw (mismo proceso: un clic en la isla abre el panel). Los datos salen de /api/isla.
+Se aparta en juegos o presentaciones a pantalla completa.
+La abre scripts/jarvis_lateral.pyw (mismo proceso). Los datos salen de /api/isla.
 """
 import base64
 import ctypes
@@ -36,13 +37,11 @@ def _registro(ruta: str, nombre: str, defecto):
 
 
 def paleta() -> dict:
-    """Los colores de los menús flotantes de Windows 11, en tu tema, con tu color de acento."""
+    """Los grises de los menús flotantes de Windows 11, en tu tema (sin color: todo JARVIS va en grises)."""
     claro = _registro(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 0) == 1
-    abgr = _registro(r"Software\Microsoft\Windows\DWM", "AccentColor", 0xFFD47800)
-    acento = "#%02x%02x%02x" % (abgr & 0xFF, (abgr >> 8) & 0xFF, (abgr >> 16) & 0xFF)
     if claro:
-        return {"claro": True, "fondo": "#f9f9f9", "texto": "#1a1a1a", "sub": "#5f5f5f", "boton": "#ececec", "acento": acento}
-    return {"claro": False, "fondo": "#202020", "texto": "#ffffff", "sub": "#a8a8a8", "boton": "#2f2f2f", "acento": acento}
+        return {"claro": True, "fondo": "#f3f3f3", "texto": "#1c1c1c", "sub": "#6b6b6b", "boton": "#e4e4e4", "acento": "#7a7a7a"}
+    return {"claro": False, "fondo": "#1f1f1f", "texto": "#f2f2f2", "sub": "#9a9a9a", "boton": "#2e2e2e", "acento": "#c9c9c9"}
 
 
 def pantalla_ocupada() -> bool:
@@ -64,25 +63,25 @@ def faltan(ts: float, ahora: float) -> str:
     return f"en {m} min" if m < 60 else f"en {m // 60} h {m % 60:02d}" if m % 60 else f"en {m // 60} h"
 
 
-def contenido(d: dict, ahora: float) -> dict | None:
+def contenido(d: dict, ahora: float) -> dict:
     """Qué muestra la isla, por prioridad: aviso, JARVIS escuchando, música, lo que viene en menos de una hora."""
     agenda = (d.get("agenda") or {}).get("proxima")
     if d.get("aviso"):
         return {"tipo": "aviso", "texto": d["aviso"]}
     if d.get("jarvis"):
-        return {"tipo": "jarvis", "texto": "JARVIS te escucha"}
+        return {"tipo": "jarvis", "texto": "JARVIS"}
     if d.get("musica"):
         m = d["musica"]
         return {"tipo": "musica", "texto": m["titulo"] + (f" · {m['artista']}" if m["artista"] else "")}
     if agenda and agenda["cuando"] - ahora <= 3600:
         hora = time.strftime("%H:%M", time.localtime(agenda["cuando"]))
         return {"tipo": "agenda", "texto": f"{hora}  {agenda['texto']} · {faltan(agenda['cuando'], ahora)}"}
-    return None
+    return {"tipo": "reposo", "texto": ""}  # nada que contar: una cápsula pequeña, siempre a mano
 
 
 class Isla:
-    def __init__(self, raiz: tk.Tk, url: str, abrir_panel):
-        self.url, self.abrir_panel = url, abrir_panel
+    def __init__(self, raiz: tk.Tk, url: str, alternar, menu):
+        self.url, self.alternar = url, alternar
         self.datos: dict = {}
         self.vista = None
         self.expandida = False
@@ -109,6 +108,7 @@ class Isla:
         self.v.bind("<Enter>", lambda e: self.expandir(True))
         self.v.bind("<Leave>", lambda e: self.v.after(250, self.quizas_contraer))
         self.c.bind("<Button-1>", self.clic)
+        self.c.bind("<Button-3>", menu)
         self._sistema = False
         threading.Thread(target=self.consultar, daemon=True).start()
         self.v.after(500, self.latir)
@@ -187,10 +187,19 @@ class Isla:
             if accion in etiquetas:
                 self.musica(accion)
                 return
-        self.abrir_panel()
+        self.alternar()
+
+    def hwnd(self) -> int:
+        return user32.GetParent(self.v.winfo_id())
+
+    def encima(self):
+        self.v.lift()
+        self.v.attributes("-topmost", True)
 
     def tamano(self) -> tuple[float, float]:
         e = self.e
+        if not self.expandida and self.vista["tipo"] == "reposo":
+            return 56 * e, 36 * e
         if not self.expandida:
             ancho = min(self.f_texto.measure(self.vista["texto"]), round(300 * e))
             return 14 * e + 22 * e + 10 * e + ancho + (28 * e if self.vista["tipo"] in ("musica", "jarvis") else 0) + 14 * e, 36 * e
@@ -266,6 +275,8 @@ class Isla:
         cy = h / 2
         x = 14 * e
         tipo = self.vista["tipo"]
+        if tipo == "reposo":
+            return self._orbe(w / 2, cy, 0)  # quieta: en reposo no gasta nada
         if tipo == "musica" and self.portada_chica:
             c.create_image(x, cy, image=self.portada_chica, anchor="w")
         elif tipo == "jarvis":
@@ -279,7 +290,7 @@ class Isla:
         if tipo == "musica":
             self._barras(w - 14 * e - 16 * e, cy, (self.datos.get("musica") or {}).get("sonando"), ahora)
         elif tipo == "jarvis":
-            self._barras(w - 14 * e - 16 * e, cy, True, ahora, "#00e5ff")
+            self._barras(w - 14 * e - 16 * e, cy, True, ahora, p["texto"])
 
     def dibujar_grande(self, w: int, h: int, ahora: float):
         c, p, e = self.c, self.p, self.e
@@ -311,9 +322,9 @@ class Isla:
         linea = self._linea_agenda()
         aviso = self.datos.get("aviso")
         if not m:  # sin música: el día en grande
-            titulo = "Aviso de JARVIS" if aviso else ("JARVIS te escucha" if self.datos.get("jarvis") else "Tu día")
+            titulo = "Aviso de JARVIS" if aviso else ("JARVIS" if self.datos.get("jarvis") else "Tu día")
             c.create_text(18 * e, 22 * e, text=titulo, font=self.f_titulo, fill=p["texto"], anchor="w")
-            cuerpo = aviso or linea or "Nada pendiente por ahora."
+            cuerpo = aviso or linea or "Nada pendiente. Toca para hablar conmigo."
             c.create_text(18 * e, 46 * e, text=self._cortar(cuerpo, self.f_sub, w - 36 * e), font=self.f_sub, fill=p["sub"], anchor="w")
         elif linea:
             c.create_line(14 * e, y_extra, w - 14 * e, y_extra, fill=p["boton"])
@@ -343,8 +354,8 @@ class Isla:
     def _orbe(self, cx, cy, ahora):
         e = self.e
         r = (7 + 1.5 * math.sin(ahora * 4)) * e
-        self.c.create_oval(cx - r - 3 * e, cy - r - 3 * e, cx + r + 3 * e, cy + r + 3 * e, outline="#0b5560", width=2 * e)
-        self.c.create_oval(cx - r, cy - r, cx + r, cy + r, fill="#00e5ff", outline="")
+        self.c.create_oval(cx - r - 3 * e, cy - r - 3 * e, cx + r + 3 * e, cy + r + 3 * e, outline=self.p["boton"], width=2 * e)
+        self.c.create_oval(cx - r, cy - r, cx + r, cy + r, fill=self.p["acento"], outline="")
 
     @staticmethod
     def _cortar(texto: str, fuente, ancho: float) -> str:

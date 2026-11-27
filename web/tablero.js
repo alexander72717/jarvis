@@ -6,11 +6,11 @@ const INCRUSTADO = params.has("incrustado");
 if (INCRUSTADO) document.body.classList.add("incrustado");
 
 const TIPOS = {
-  tema: ["TEMA", "#e8fbff"], problema: ["PROBLEMA", "#ff4d5e"], idea: ["IDEA", "#00e5ff"], pregunta: ["PREGUNTA", "#ffb547"],
-  respuesta: ["RESPUESTA", "#7af4ff"], emocion: ["EMOCIÓN", "#ff7ad9"], evidencia: ["EVIDENCIA", "#9fb4ff"],
-  hallazgo: ["HALLAZGO", "#c48bff"], requisito: ["REQUISITO", "#5ad1ff"], riesgo: ["RIESGO", "#ff8a3d"],
-  opcion: ["OPCIÓN", "#3dffa8"], dato: ["DATO", "#00e5ff"], accion: ["ACCIÓN", "#3dffa8"], conclusion: ["CONCLUSIÓN", "#ffe066"],
-  seccion: ["SECCIÓN", "#7af4ff"], lista: ["LISTA", "#3dffa8"],
+  tema: ["TEMA", "#c7c7c7"], problema: ["PROBLEMA", "#c18b90"], idea: ["IDEA", "#c7c7c7"], pregunta: ["PREGUNTA", "#bfa887"],
+  respuesta: ["RESPUESTA", "#c7c7c7"], emocion: ["EMOCIÓN", "#d0a9c5"], evidencia: ["EVIDENCIA", "#c7c7c7"],
+  hallazgo: ["HALLAZGO", "#c5b4d6"], requisito: ["REQUISITO", "#c7c7c7"], riesgo: ["RIESGO", "#bb9881"],
+  opcion: ["OPCIÓN", "#81bba1"], dato: ["DATO", "#c7c7c7"], accion: ["ACCIÓN", "#81bba1"], conclusion: ["CONCLUSIÓN", "#c9c09c"],
+  seccion: ["SECCIÓN", "#c7c7c7"], lista: ["LISTA", "#81bba1"],
 };
 const T = { tablero: null, id: params.get("id"), sel: null, ajustado: false, moviendo: null, nuevas: false, lineasVistas: new Map() };
 const V = { x: 0, y: 0, k: 1 };  // la cámara: desplazamiento y zoom

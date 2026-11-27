@@ -796,12 +796,12 @@ async def estado_isla():
             log.debug("isla: agenda: %s", e)
     datos = _AGENDA["datos"]
     try:
-        sonando = await isla.musica()
+        sonando, habla = await isla.musica(), await isla.hablando()
     except Exception as e:  # noqa: BLE001
         log.debug("isla: música: %s", e)
-        sonando = None
+        sonando, habla = None, False
     return {"musica": sonando, "agenda": {k: v for k, v in datos.items() if k != "aviso"},
-            "aviso": isla.aviso_reciente() or datos.get("aviso"), "jarvis": silencio.activo}
+            "aviso": isla.aviso_reciente() or datos.get("aviso"), "jarvis": silencio.activo or habla}
 
 
 @app.post("/api/isla/musica")

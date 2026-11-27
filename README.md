@@ -233,7 +233,7 @@ Corren sin nadie presente: lo que pediría confirmación se deniega, y una tarea
 
 ## La isla
 
-Arriba al centro de la pantalla, con el aspecto de Windows 11 (esquinas y sombra del sistema, tu tema y tu color de acento), JARVIS muestra lo que vale la pena ver de un vistazo: la canción que suena con su portada, un aviso, cuando te escucha o lo que viene en menos de una hora. Al pasar el ratón crece con los controles de música y lo próximo de tu día; un clic abre el panel. Si no hay nada relevante no se ve, y se aparta en juegos o presentaciones a pantalla completa. La dibuja la pestaña lateral (`scripts/jarvis_isla.py`).
+En el PC, JARVIS es solo una isla gris arriba al centro de la pantalla, con el aspecto de Windows 11 (esquinas y sombra del sistema, tu tema claro u oscuro). Muestra lo que vale la pena ver de un vistazo: la canción que suena con su portada, un aviso, cuando JARVIS habla o lo que viene en menos de una hora; sin nada de eso queda en reposo como una cápsula pequeña. Al pasar el ratón crece con los controles de música y lo próximo de tu día. Un clic (o la tecla rombo) despliega la conversación debajo de ella, y se vuelve a guardar cuando sigues con otra cosa; clic derecho para dejarla abierta o salir. Se aparta en juegos o presentaciones a pantalla completa. Toda la interfaz, también la del celular, va en grises: el estado de JARVIS se lee en el brillo y el pulso del orbe. La dibuja `scripts/jarvis_lateral.pyw` con `scripts/jarvis_isla.py`.
 
 ## Mejora nocturna
 

@@ -39,14 +39,14 @@ def main():
     assert isla.aviso_reciente() == "Claude terminó la tarea" and isla.aviso_reciente(time.time() + 60) is None
     print("✓ un aviso se ve unos segundos")
 
-    assert dibujo.contenido({}, ahora) is None, "sin nada relevante, no se ve"
+    assert dibujo.contenido({}, ahora)["tipo"] == "reposo", "sin nada relevante queda en reposo, siempre a mano"
     musica = {"titulo": "Numb", "artista": "Linkin Park", "sonando": True}
     assert dibujo.contenido({"musica": musica}, ahora)["texto"] == "Numb · Linkin Park"
-    assert dibujo.contenido({"musica": musica, "jarvis": True}, ahora)["tipo"] == "jarvis"
+    assert dibujo.contenido({"musica": musica, "jarvis": True}, ahora)["tipo"] == "jarvis", "mientras JARVIS habla o escucha, va primero"
     assert dibujo.contenido({"musica": musica, "jarvis": True, "aviso": "x"}, ahora)["tipo"] == "aviso"
     cerca = {"agenda": {"proxima": {"texto": "Dentista", "cuando": ahora + 25 * 60}}}
     assert dibujo.contenido(cerca, ahora)["texto"].endswith("Dentista · en 25 min")
-    assert dibujo.contenido({"agenda": {"proxima": {"texto": "x", "cuando": ahora + 2 * 3600}}}, ahora) is None, "lo lejano solo al crecer"
+    assert dibujo.contenido({"agenda": {"proxima": {"texto": "x", "cuando": ahora + 2 * 3600}}}, ahora)["tipo"] == "reposo", "lo lejano solo al crecer"
     assert dibujo.faltan(ahora + 3900, ahora) == "en 1 h 05" and dibujo.faltan(ahora - 5, ahora) == "ahora"
     print("✓ prioridad: aviso, JARVIS escuchando, música y lo que viene en menos de una hora")
     print("\nTodas las pruebas pasaron.")

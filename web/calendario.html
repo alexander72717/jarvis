@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#0b1016">
+<meta name="theme-color" content="#131313">
 <title>JARVIS · Calendario</title>
 <link rel="icon" href="/static/jarvis.png">
 <style>
-:root { --fondo: #0b1016; --dia: #12171d; --linea: rgba(255, 255, 255, .08); --texto: #eceff2; --tenue: #8a96a1; --acento: #7fd8e8; }
+:root { --fondo: #131313; --dia: #1a1a1a; --linea: rgba(255, 255, 255, .08); --texto: #f0f0f0; --tenue: #9a9a9a; --acento: #d4d4d4; }
 * { box-sizing: border-box; }
 html, body { margin: 0; min-height: 100%; background: var(--fondo); color: var(--texto); font: 14px/1.35 Inter, "Segoe UI", system-ui, sans-serif; }
 button, input, select { font: inherit; color: inherit; }
@@ -16,7 +16,7 @@ button { cursor: pointer; }
 .cab { display: flex; align-items: center; gap: 6px; padding: 14px 16px 10px; }
 .cab h1 { flex: 1; min-width: 0; margin: 0; font-size: 15px; font-weight: 600; }
 .cab button { height: 32px; min-width: 32px; padding: 0 10px; border: 0; border-radius: 8px; background: var(--dia); }
-.cab button:hover { background: #1b222a; }
+.cab button:hover { background: #252525; }
 .semana { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; padding: 0 16px 16px; align-items: start; }
 .dia { min-height: 180px; padding: 10px 8px; border-radius: 10px; background: var(--dia); border: 1px solid transparent; }
 .dia.hoy { border-color: var(--acento); }
@@ -35,10 +35,10 @@ button { cursor: pointer; }
 .quitar { flex: none; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: var(--tenue); opacity: .55; }
 .quitar:hover, .quitar:focus-visible { opacity: 1; background: rgba(255, 255, 255, .08); }
 .serie { width: 100%; padding: 4px 0 6px; color: var(--tenue); font-size: 12px; }
-.serie button { margin: 4px 4px 0 0; padding: 3px 7px; border: 0; border-radius: 6px; background: #1f272f; }
+.serie button { margin: 4px 4px 0 0; padding: 3px 7px; border: 0; border-radius: 6px; background: #2a2a2a; }
 form { display: grid; gap: 5px; margin-bottom: 8px; }
 form input, form select { width: 100%; min-width: 0; padding: 6px 7px; border: 1px solid var(--linea); border-radius: 7px; background: var(--fondo); }
-form button { padding: 6px; border: 0; border-radius: 7px; background: var(--acento); color: #06202a; font-weight: 600; }
+form button { padding: 6px; border: 0; border-radius: 7px; background: var(--acento); color: #222222; font-weight: 600; }
 .vacio { margin: 0; color: var(--tenue); font-size: 12px; }
 /* en el panel lateral y el celular no caben siete columnas */
 @media (max-width: 760px) {

@@ -1,18 +1,18 @@
 /* Plantilla del lienzo visual de JARVIS: lo que él dibuja con mostrar_visual se pinta con estas piezas.
    Él solo escribe el contenido (tarjetas, medidores, pasos, diagramas SVG…); el estilo HUD ya viene de aquí. */
 :root {
-  --fondo: #040a12; --tarjeta: rgba(8, 24, 38, .72); --borde: rgba(0, 229, 255, .18);
-  --cian: #00e5ff; --cian-2: #7af4ff; --texto: #dcefff; --tenue: #7c97a8;
+  --fondo: #0e0e0e; --tarjeta: rgba(29, 29, 29, .72); --borde: rgba(209, 209, 209, .18);
+  --cian: #d1d1d1; --cian-2: #e8e8e8; --texto: #f5f5f5; --tenue: #9c9c9c;
   --ok: #3dffa8; --alerta: #ffb547; --critico: #ff4d5e;
   --c: var(--cian);
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; min-height: 100%; }
 body {
-  background: radial-gradient(90% 60% at 50% 0%, rgba(0, 229, 255, .08), transparent 70%), var(--fondo);
+  background: radial-gradient(90% 60% at 50% 0%, rgba(209, 209, 209, .08), transparent 70%), var(--fondo);
   color: var(--texto); font: 400 14px/1.5 "Segoe UI", system-ui, sans-serif; padding: 18px;
-  background-image: radial-gradient(90% 60% at 50% 0%, rgba(0, 229, 255, .08), transparent 70%),
-    linear-gradient(rgba(0, 229, 255, .035) 1px, transparent 1px), linear-gradient(90deg, rgba(0, 229, 255, .035) 1px, transparent 1px);
+  background-image: radial-gradient(90% 60% at 50% 0%, rgba(209, 209, 209, .08), transparent 70%),
+    linear-gradient(rgba(209, 209, 209, .035) 1px, transparent 1px), linear-gradient(90deg, rgba(209, 209, 209, .035) 1px, transparent 1px);
   background-size: auto, 28px 28px, 28px 28px;
 }
 .ok { --c: var(--ok); } .alerta { --c: var(--alerta); } .critico { --c: var(--critico); }
@@ -42,7 +42,7 @@ b, strong { color: #fff; font-weight: 600; }
 /* medidor circular: <div class="medidor alerta" style="--v:72"><b>72%</b><span>CPU</span></div> */
 .medidor {
   --v: 0; --t: 112px; width: var(--t); aspect-ratio: 1; border-radius: 50%; display: grid; place-content: center; text-align: center;
-  background: radial-gradient(closest-side, #071521 78%, transparent 80% 100%),
+  background: radial-gradient(closest-side, #1a1a1a 78%, transparent 80% 100%),
     conic-gradient(var(--c) calc(var(--v) * 1%), rgba(255, 255, 255, .07) 0);
   filter: drop-shadow(0 0 10px color-mix(in srgb, var(--c) 35%, transparent)); margin: 4px auto;
   animation: llenar 1s cubic-bezier(.2, .8, .2, 1) both;
@@ -98,9 +98,9 @@ td { padding: 7px 8px; border-bottom: 1px solid rgba(255, 255, 255, .05); }
 
 /* diagramas SVG: <svg class="diagrama" viewBox="0 0 600 360"> con clases nodo, texto, flujo, orbita, pulso, suave */
 .diagrama { width: 100%; height: auto; display: block; overflow: visible; }
-.diagrama .nodo { fill: rgba(0, 229, 255, .08); stroke: var(--c); stroke-width: 2; filter: drop-shadow(0 0 6px rgba(0, 229, 255, .45)); }
-.diagrama .suave { fill: rgba(0, 229, 255, .05); stroke: rgba(0, 229, 255, .35); stroke-width: 1; }
-.diagrama .linea { stroke: rgba(0, 229, 255, .5); stroke-width: 1.5; fill: none; }
+.diagrama .nodo { fill: rgba(209, 209, 209, .08); stroke: var(--c); stroke-width: 2; filter: drop-shadow(0 0 6px rgba(209, 209, 209, .45)); }
+.diagrama .suave { fill: rgba(209, 209, 209, .05); stroke: rgba(209, 209, 209, .35); stroke-width: 1; }
+.diagrama .linea { stroke: rgba(209, 209, 209, .5); stroke-width: 1.5; fill: none; }
 .diagrama .flujo { stroke: var(--c); stroke-width: 2.5; fill: none; stroke-dasharray: 8 8; animation: fluir 1s linear infinite; }
 .diagrama .texto, .diagrama text { fill: var(--texto); font: 500 13px "Segoe UI", sans-serif; }
 .diagrama .etiqueta { fill: var(--tenue); font-size: 11px; letter-spacing: .08em; }
@@ -119,4 +119,4 @@ td { padding: 7px 8px; border-bottom: 1px solid rgba(255, 255, 255, .05); }
 .lienzo-contenido > *:nth-child(4) { animation-delay: .18s; } .lienzo-contenido > *:nth-child(n+5) { animation-delay: .24s; }
 .rejilla > * { animation: entrar .45s both; } .rejilla > *:nth-child(2) { animation-delay: .07s; } .rejilla > *:nth-child(3) { animation-delay: .14s; } .rejilla > *:nth-child(n+4) { animation-delay: .21s; }
 canvas { max-width: 100%; display: block; }
-::-webkit-scrollbar { width: 6px; } ::-webkit-scrollbar-thumb { background: rgba(0, 229, 255, .25); border-radius: 6px; }
+::-webkit-scrollbar { width: 6px; } ::-webkit-scrollbar-thumb { background: rgba(209, 209, 209, .25); border-radius: 6px; }

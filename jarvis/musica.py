@@ -45,7 +45,8 @@ async def _sonando() -> list[dict]:
         except Exception:  # noqa: BLE001
             continue
         out.append({"app": app, "estado": s.get_playback_info().playback_status, "titulo": p.title or "",
-                    "artista": p.artist or "", "album": p.album_title or "", "sesion": s})
+                    "artista": p.artist or "", "album": p.album_title or "", "sesion": s,
+                    "voz": "Text-to-Speech" in f"{p.title} {p.artist}"})  # la voz de JARVIS en Edge, no música
     return out
 
 
@@ -58,7 +59,7 @@ async def observador():
         await asyncio.sleep(10)
         ahora = time.time()
         try:
-            sonando = [x for x in await _sonando() if x["estado"] == REPRODUCIENDO and x["artista"] and x["titulo"]]
+            sonando = [x for x in await _sonando() if x["estado"] == REPRODUCIENDO and x["artista"] and x["titulo"] and not x["voz"]]
         except Exception as e:  # noqa: BLE001
             log.debug("observador: %s", e)
             continue

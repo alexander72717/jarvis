@@ -71,7 +71,7 @@ async def musica() -> dict | None:
     from .musica import REPRODUCIENDO, _sonando
 
     ahora = time.time()
-    sesiones = [x for x in await _sonando() if x["titulo"]]
+    sesiones = [x for x in await _sonando() if x["titulo"] and not x["voz"]]
     for x in sesiones:
         if x["estado"] == REPRODUCIENDO:
             _sonaba[(x["titulo"], x["artista"])] = ahora
@@ -88,12 +88,21 @@ async def musica() -> dict | None:
 async def controlar(accion: str) -> bool:
     from .musica import REPRODUCIENDO, _sonando
 
-    sesiones = [x for x in await _sonando() if x["titulo"]]
+    sesiones = [x for x in await _sonando() if x["titulo"] and not x["voz"]]
     if not sesiones:
         return False
     s = max(sesiones, key=lambda x: (x["estado"] == REPRODUCIENDO, _sonaba.get((x["titulo"], x["artista"]), 0)))["sesion"]
     metodo = {"pausa": s.try_toggle_play_pause_async, "siguiente": s.try_skip_next_async, "anterior": s.try_skip_previous_async}.get(accion)
     return bool(metodo and await metodo())
+
+
+async def hablando() -> bool:
+    """JARVIS está hablando: su voz suena en Edge como una sesión multimedia más."""
+    if not config.ES_WINDOWS:
+        return False
+    from .musica import REPRODUCIENDO, _sonando
+
+    return any(x["voz"] and x["estado"] == REPRODUCIENDO for x in await _sonando())
 
 
 def aviso_reciente(ahora: float | None = None) -> str | None:
