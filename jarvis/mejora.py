@@ -287,6 +287,10 @@ async def mejoras_nocturnas(ctx, accion="ver"):
         if e and e["estado"] == "revisando":
             return "Ya estoy revisando; te aviso cuando termine."
         dia = datetime.now().strftime("%Y-%m-%d")
+        inf = await informe_completo(dia, ctx.memoria)
+        if not hay_algo(inf):  # se responde ya, para que la IA no anuncie arreglos que no existen
+            return "Revisé lo de hoy y no encontré fallos del código que arreglar."
+        cuantos = len(inf["trazas"]) + len(inf["acciones"]) + len(inf["correcciones"])
 
         async def correr():
             final = await revisar(dia, ctx.memoria)
@@ -296,7 +300,8 @@ async def mejoras_nocturnas(ctx, accion="ver"):
                 await claude_code.AVISAR("🛠 " + _describir(final))
 
         asyncio.create_task(correr())
-        return "Listo, estoy revisando cómo funcioné hoy. Si hay arreglos, Claude los prepara aparte y te aviso."
+        return (f"Encontré {cuantos or 'algunos'} fallos de hoy. Claude Code está empezando a arreglarlos aparte; tarda unos minutos "
+                "y aún no hay nada listo. Te aviso cuando termine.")
     if accion == "descartar":
         if not e or e["estado"] != "lista":
             return "No hay arreglos pendientes que descartar."

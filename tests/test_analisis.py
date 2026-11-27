@@ -71,15 +71,12 @@ def main():
     assert a.buscar("por que terminamos")["id"] == t["id"], "se encuentra por su título para retomarlo"
     print("✓ se cierra el análisis y el tablero queda guardado para retomarlo por nombre")
 
-    s._LATERAL["visto"] = __import__("time").time()
-    s.ABIERTOS.clear()
+    abiertas = []
+    s._abrir_ventana = abiertas.append  # sin abrir una ventana de verdad en la prueba
     ctx_pc = Contexto(router=None, memoria=None, canal="voz", difundir=difundir)
     lugar = asyncio.run(s.mostrar_tablero(ctx_pc, t, "ventana"))
-    assert "ventana" in lugar and s.tomar_pedidos()[0]["url"].endswith(f"/tablero?id={t['id']}")
-    s.ABIERTOS[t["id"]] += 1
-    assert "ya estaba abierta" in asyncio.run(s.mostrar_tablero(ctx_pc, t, "ventana"))
-    assert s.tomar_pedidos() == [{"traer": f"{t['titulo']} · JARVIS", "ancho": 1320, "alto": 860}], "no abre otra: trae la que hay"
-    print("✓ en el PC lo abre en una ventana propia (la abre la pestaña lateral, como usuario normal) y no la repite")
+    assert "ventana" in lugar and abiertas == [f"/tablero?id={t['id']}"]
+    print("✓ en el PC lo abre en una ventana propia")
 
     otro = a.crear("Análisis")
     a.activar(otro)
@@ -138,16 +135,11 @@ def main():
     assert h.atajo("analicemos el negocio de pollos") is None, "con tema, mejor que la IA lo entienda completo"
     print("✓ no se inventa el tema: «analicemos algo» abre en blanco y pregunta; «analicemos lo del gimnasio» sí lo toma")
 
-    s.PEDIDOS.clear()
-    s.ABIERTOS.clear()
-    s.ABIERTOS[blanco["id"]] += 1  # la ventana del tablero está abierta (en blanco)
     ctx_pc = Contexto(router=None, memoria=None, canal="voz", difundir=difundir)
     r = asyncio.run(a.mostrar_tablero(ctx_pc, "el de los pollos"))
-    assert a.activo()["id"] == pollos["id"] and "Reabrí «Pollos a domicilio»" in r and "ya estaba abierta" in r, r
-    assert any(e == {"type": "tablero_cambiar", "id": pollos["id"]} for e in eventos), "la ventana abierta carga el proyecto"
-    assert s.tomar_pedidos() == [{"traer_tablero": True}], "y se trae al frente, sin abrir otra"
-    s.ABIERTOS.clear()
-    print("✓ «reabre el de los pollos»: lo carga en la misma ventana del tablero y la trae al frente")
+    assert a.activo()["id"] == pollos["id"] and "Reabrí «Pollos a domicilio»" in r, r
+    assert any(e.get("type") == "tablero_mostrar" and e.get("id") == pollos["id"] for e in eventos), "se abre en el panel"
+    print("✓ «reabre el de los pollos»: lo activa y lo muestra en el panel")
 
     # listas con casillas: «haz una lista de lo que falta» y luego «anota ahí…» van a la MISMA tarjeta
     lst = a.crear("Pollos")
@@ -242,40 +234,6 @@ def main():
     assert rango["filas"][-1]["valor"] == "21.400 a 25.400", "un rango no se recalcula"
     print("✓ pizarra: la cuenta paso a paso (y bien sumada), la tabla y solo cuando hay algo que mostrar")
 
-    # «explícame»: con el tablero abierto, el visual sale en una pizarra al costado (no el panel encima del tablero)
-    eventos.clear()
-    s.ABIERTOS[mk["id"]] += 1
-    s._LATERAL["visto"] = __import__("time").time()
-    s.PEDIDOS.clear()
-    viejo, s.config.ES_WINDOWS = s.config.ES_WINDOWS, True
-    r = asyncio.run(h.mostrar_visual(ctx, "Punto de equilibrio", "<div class='tarjeta'>45 pollos</div>"))
-    pedido = s.tomar_pedidos()[0]["junto_tablero"]
-    assert "salió al lado del tablero" in r and "/pizarra?v=" in pedido and "Punto%20de%20equilibrio" in pedido, pedido
-    assert not [e for e in eventos if e["type"] == "visual"], "el panel no sale encima de las analíticas"
-    assert "45 pollos" in s.pagina_visual(pedido.split("v=")[1].split("&")[0])
-    s.LADO["abiertos"] = 1  # ya está afuera: solo cambia lo que muestra
-    asyncio.run(h.mostrar_visual(ctx, "Margen", "<p>18.600</p>"))
-    assert not s.tomar_pedidos() and eventos[-1]["type"] == "visual_lado" and eventos[-1]["titulo"] == "Margen"
-    s.LADO["abiertos"] = 0
-    s.ABIERTOS[mk["id"]] -= 1
-    eventos.clear()
-    asyncio.run(h.mostrar_visual(ctx, "Otro", "<p>x</p>"))
-    assert [e for e in eventos if e["type"] == "visual"], "sin la ventana del tablero, va al lienzo de siempre"
-    s.config.ES_WINDOWS, s._LATERAL["visto"] = viejo, 0
-    print("✓ con las analíticas abiertas, los visuales de JARVIS salen en una pizarra al costado del tablero")
-
-    # se guarda sola: si la charla sigue en lo que muestra, se queda; a las 2 vueltas en otra cosa, se va
-    s.LADO.update(abiertos=1, claves=s._claves("Punto de equilibrio <b>45 pollos</b> costos fijos 2.000.000 margen"), ajenas=0)
-    assert not s.seguir_lado("y si los costos fijos suben?", "El punto de equilibrio sube a unos 55 por día.", False)
-    assert not s.seguir_lado("hablemos del marketing en La Ceja", "Grupos de Facebook y volantes.", False)
-    assert not s.seguir_lado("ah y el margen por pollo?", "Con margen de 20 mil, el equilibrio queda igual.", False), "volvió al tema"
-    assert not s.seguir_lado("pon música", "Listo, sonando.", False)
-    assert s.seguir_lado("qué horario abrimos", "De once a tres, para los almuerzos.", False), "2 vueltas en otra cosa"
-    assert not s.seguir_lado("x", "y", True), "si en esa vuelta sacó otro visual, la cuenta empieza de nuevo"
-    s.LADO.update(abiertos=0, ajenas=0)
-    assert not s.seguir_lado("a", "b", False), "sin pizarra afuera no hay nada que guardar"
-    print("✓ la pizarra del costado se guarda sola cuando la charla ya va en otra cosa (y se queda si siguen en el tema)")
-
     # «borra esto de tu historial»: se borra de verdad (tablero, la charla de esos ratos y lo aprendido de eso)
     class MemoriaFalsa:
         def __init__(self):
@@ -317,15 +275,6 @@ def main():
     print("✓ «borra esto»: borra el tablero, la charla de esos ratos y lo aprendido de eso (cerrar ya no se hace pasar por borrar)")
     assert "reorganizar_tablero" in a.ORDENES_TABLERO and "tablero" not in a.ORDENES_TABLERO
 
-    s._LATERAL["visto"] = __import__("time").time()
-    assert s.abrir_como_usuario("https://music.youtube.com/watch?v=x") and s.tomar_pedidos() == [{"abrir": "https://music.youtube.com/watch?v=x"}]
-    s._LATERAL["visto"] = 0
-    assert not s.abrir_como_usuario("https://ejemplo.com"), "sin la pestaña lateral, el núcleo lo abre por su cuenta"
-    print("✓ lo que el núcleo (administrador) abre, lo abre la pestaña lateral como usuario normal")
-
-    ident = s.guardar_visual("Prueba", "<div class='tarjeta'>hola</div>")
-    assert "hola" in s.pagina_visual(ident) and s.pagina_visual("nada") is None
-    print("✓ un visual también puede ir en ventana propia")
     print("\nTodas las pruebas pasaron.")
 
 

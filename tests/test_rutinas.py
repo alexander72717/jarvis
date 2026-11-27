@@ -11,8 +11,10 @@ from jarvis import avisos_push, rutinas
 def main():
     rutinas.ARCHIVO = Path(tempfile.mkdtemp()) / "rutinas.json"
     r = rutinas.Rutinas()
-    # un martes cualquiera a las 9:05; los 5 días de semana anteriores abrió Spotify entre 8:55 y 9:15
-    hoy = datetime(2026, 10, 20, 9, 5)
+    # el martes más reciente a las 9:05 (una fecha fija caduca: lo de hace más de un mes se borra al guardar);
+    # los 5 días de semana anteriores abrió Spotify entre 8:55 y 9:15
+    hoy = datetime.now().replace(hour=9, minute=5, second=0, microsecond=0)
+    hoy -= timedelta(days=(hoy.weekday() - 1) % 7)
     dia = hoy - timedelta(days=1)
     puestos = 0
     while puestos < 5:
