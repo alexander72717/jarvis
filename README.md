@@ -231,6 +231,10 @@ JARVIS arranca solo con Windows: `scripts/instalar_inicio.ps1` lo deja en la pes
 
 Corren sin nadie presente: lo que pediría confirmación se deniega, y una tarea no puede crear otras. En el servidor, define `TZ` en su `.env` (por ejemplo `TZ=America/Bogota`) o las horas saldrán corridas.
 
+## La isla
+
+Arriba al centro de la pantalla, con el aspecto de Windows 11 (esquinas y sombra del sistema, tu tema y tu color de acento), JARVIS muestra lo que vale la pena ver de un vistazo: la canción que suena con su portada, un aviso, cuando te escucha o lo que viene en menos de una hora. Al pasar el ratón crece con los controles de música y lo próximo de tu día; un clic abre el panel. Si no hay nada relevante no se ve, y se aparta en juegos o presentaciones a pantalla completa. La dibuja la pestaña lateral (`scripts/jarvis_isla.py`).
+
 ## Mejora nocturna
 
 Cada noche a las 11 (o al encender el PC, si estaba apagado) JARVIS junta lo que le falló en el día: errores del registro, herramientas que fallaron y las veces que lo corregiste («eso no es», «no funcionó»). Si hay algo, Claude Code lo arregla en una copia aparte (rama `mejora/AAAA-MM-DD`); lo que parezca una llave se tapa antes de enviárselo. Por la mañana el saludo te cuenta qué arregló. Nada se ejecuta ni se aplica hasta que dices «aplica las mejoras»: entonces corre todas las pruebas sin tu `.env` y, si pasan, lo mezcla, lo sube al servidor (necesita `SERVIDOR_USUARIO` en el `.env`) y reinicia. También puedes pedir «revisa ya cómo funcionaste hoy» o «descarta los arreglos». Usa el cupo de tu cuenta de Claude.

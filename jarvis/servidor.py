@@ -16,7 +16,7 @@ from fastapi import Body, FastAPI, File, Form, Request, UploadFile, WebSocket, W
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import config, herramientas, voz
+from . import config, herramientas, isla, voz
 from .agente import Agente
 from .memoria import Memoria
 from .proveedores import CATALOGO
@@ -217,6 +217,7 @@ async def tarea_recordatorios():
         for r in memoria.vencidos():
             memoria.completar_recordatorio(r["id"])
             texto = f"Recordatorio: {r['texto']}"
+            isla.avisar(texto)
             await difundir({"type": "recordatorio", "texto": texto})
             await avisar_celular(r["texto"], "⏰ Recordatorio")
             if telegram.activo:
@@ -232,6 +233,7 @@ async def avisar_pantallas(texto: str, forzar: bool = False):
         if ENLACE.activo:
             await ENLACE.pedir("POST", "/api/anunciar", json={"texto": texto, "push": push, "forzar": forzar})
         else:
+            isla.avisar(texto)
             await difundir({"type": "anuncio", "texto": texto})
             if push:
                 await avisar_celular(texto, forzar=forzar)
@@ -767,10 +769,46 @@ async def anunciar(datos: dict = Body(...)):
         memoria.guardar_mensaje(SESION_WEB, {"role": "assistant", "content": texto})
         await a_las_pantallas_del_pc(texto)
     elif texto:
+        isla.avisar(texto)
         await difundir({"type": "anuncio", "texto": texto})
         if datos.get("push"):
             await avisar_celular(texto, forzar=bool(datos.get("forzar")))
     return {"ok": bool(texto), "pantallas": [PANTALLAS.get(w, "?") for w in clientes]}
+
+
+# ---------- la isla de arriba al centro (la dibuja la pestaña lateral) ----------
+_AGENDA = {"ts": 0.0, "datos": {}}
+
+
+@app.get("/api/agenda")
+async def agenda_proxima():
+    """Lo próximo del día y el último aviso: vive en el cerebro; el PC enlazado lo pide para su isla."""
+    return {**isla.agenda(memoria), "aviso": isla.aviso_reciente()}
+
+
+@app.get("/api/isla")
+async def estado_isla():
+    if time.time() - _AGENDA["ts"] > 5:
+        _AGENDA["ts"] = time.time()
+        try:
+            _AGENDA["datos"] = await ENLACE.pedir("GET", "/api/agenda", timeout=4) if ENLACE.conectado else await agenda_proxima()
+        except Exception as e:  # noqa: BLE001 - sin el cerebro la isla sigue con la música
+            log.debug("isla: agenda: %s", e)
+    datos = _AGENDA["datos"]
+    try:
+        sonando = await isla.musica()
+    except Exception as e:  # noqa: BLE001
+        log.debug("isla: música: %s", e)
+        sonando = None
+    return {"musica": sonando, "agenda": {k: v for k, v in datos.items() if k != "aviso"},
+            "aviso": isla.aviso_reciente() or datos.get("aviso"), "jarvis": silencio.activo}
+
+
+@app.post("/api/isla/musica")
+async def controlar_musica(datos: dict = Body(...)):
+    if datos.get("accion") not in ("pausa", "siguiente", "anterior"):
+        return JSONResponse({"error": "acción desconocida"}, 400)
+    return {"ok": await isla.controlar(datos["accion"])}
 
 
 @app.post("/api/escribir")

@@ -4,6 +4,7 @@ de JARVIS se desliza desde ese lado, y se vuelve a guardar cuando trabajas en ot
 El panel es la interfaz web en modo lateral (?lateral=1) abierta como app de Edge, sin marco y con esquinas
 redondeadas: así conserva la voz neuronal de Edge y el micrófono.
 Clic: abrir/guardar · arrastrar: subir/bajar · clic derecho: fijar abierto, cambiar de lado, ventana grande, salir.
+Arriba al centro va la isla (scripts/jarvis_isla.py): lo que suena, lo próximo del día y los avisos.
 Se arranca con JARVIS-lateral.bat.
 """
 import ctypes
@@ -161,6 +162,12 @@ class Lateral:
         self.colocar_tab()
         self.animar_tab()
         self.raiz.after(400, self.vigilar)
+        try:  # la isla de arriba al centro: si algo falla, la pestaña sigue igual
+            from jarvis_isla import Isla
+
+            self.isla = Isla(self.raiz, URL, lambda: None if self.abierto else self.mostrar())
+        except Exception:  # noqa: BLE001
+            self.isla = None
 
     # ---------- la píldora del borde ----------
     def poner_encima(self, si: bool):
