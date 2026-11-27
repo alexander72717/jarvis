@@ -250,7 +250,15 @@ class Isla:
     # ---------- dibujo ----------
     def dibujar(self, w: int, h: int, ahora: float):
         c, p, e = self.c, self.p, self.e
+        m = self.datos.get("musica") or {}
+        firma = (w, h, self.expandida, self.vista["tipo"], self.vista["texto"], m.get("sonando"), self.portada_clave,
+                 self._linea_agenda(), self.datos.get("aviso"))
+        if firma == getattr(self, "_firma", None) and self.vista["tipo"] != "jarvis":
+            self._mover_barras(ahora)  # nada más cambió: solo se mueve el ecualizador
+            return
+        self._firma = firma
         c.delete("all")
+        self._barras_en = (0, 0, False)
         c.configure(bg=p["fondo"])
         self.v.configure(bg=p["fondo"])
         if self.expandida and h > 50 * e:
@@ -318,7 +326,19 @@ class Isla:
         for i in range(3):
             alto = (4 + 9 * abs(math.sin(ahora * (5 + i * 1.7) + i * 1.3))) * e if vivas else 4 * e
             bx = x + i * 6 * e
-            self.c.create_rectangle(bx, cy - alto / 2, bx + 3 * e, cy + alto / 2, fill=tinte or self.p["acento"], outline="")
+            self.c.create_rectangle(bx, cy - alto / 2, bx + 3 * e, cy + alto / 2, fill=tinte or self.p["acento"], outline="",
+                                    tags=("barra", f"barra{i}"))
+        self._barras_en = (x, cy, vivas)
+
+    def _mover_barras(self, ahora):
+        x, cy, vivas = getattr(self, "_barras_en", (0, 0, False))
+        if not vivas:
+            return
+        e = self.e
+        for i in range(3):
+            alto = (4 + 9 * abs(math.sin(ahora * (5 + i * 1.7) + i * 1.3))) * e
+            bx = x + i * 6 * e
+            self.c.coords(f"barra{i}", bx, cy - alto / 2, bx + 3 * e, cy + alto / 2)
 
     def _orbe(self, cx, cy, ahora):
         e = self.e
