@@ -132,15 +132,15 @@ async def _correr(t: dict):
             aviso += f" (No pudo usar: {', '.join(sorted(set(t['negados'])))}; pídeme repetir con permiso si hace falta.)"
     else:
         aviso = f"🤖 Claude no pudo con «{t['titulo']}»: {_resumen(t['respuesta'])}"
-    if AVISAR:
+    if AVISAR and not t.get("callado"):  # la mejora nocturna avisa ella misma, por la mañana
         await AVISAR(aviso)
 
 
-def _lanzar(pedido: str, carpeta: str | None, modo: str, sesion: str | None = None, titulo: str | None = None) -> dict:
+def _lanzar(pedido: str, carpeta: str | None, modo: str, sesion: str | None = None, titulo: str | None = None, callado: bool = False) -> dict:
     if not ejecutable():
         raise RuntimeError(SIN_INSTALAR)
     t = {"id": uuid.uuid4().hex[:6], "titulo": titulo or " ".join(pedido.split())[:60], "pedido": pedido, "modo": modo,
-         "carpeta": str(_carpeta(carpeta)), "sesion": sesion, "creada": time.time(), "estado": "en cola"}
+         "carpeta": str(_carpeta(carpeta)), "sesion": sesion, "creada": time.time(), "estado": "en cola", "callado": callado}
     _guardar(t)
     TAREAS[t["id"]] = asyncio.create_task(_correr(t))
     return t

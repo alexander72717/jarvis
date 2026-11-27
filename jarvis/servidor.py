@@ -1,6 +1,7 @@
 """Servidor web local: interfaz HUD, WebSocket de conversación y API."""
 import asyncio
 import os
+import re
 import subprocess
 import json
 import logging
@@ -332,6 +333,9 @@ async def vida(app):
         enfoque.AVISAR = avisar_pantallas
         tareas.append(asyncio.create_task(enfoque.vigilar()))
         tareas.append(asyncio.create_task(escritorio.escuchar(explicar_seleccion, dictar_aqui)))
+        from . import mejora
+
+        tareas.append(asyncio.create_task(mejora.vigilar(memoria)))
     if config.ES_WINDOWS:
         from . import impresion3d, proactivo, vigilancias
 
@@ -792,6 +796,16 @@ async def rapido(datos: dict = Body(...)):
         return {"texto": await router.completar(datos.get("mensajes") or [], nivel, bool(datos.get("vision")))}
     except SinProveedores as e:
         return JSONResponse({"error": str(e)}, 503)
+
+
+@app.get("/api/informe_dia")
+async def informe_dia(dia: str):
+    """Lo que falló ese día en el cerebro: el PC lo junta con lo suyo para la mejora nocturna."""
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", dia):
+        return JSONResponse({"error": "día inválido"}, 400)
+    from . import mejora
+
+    return await asyncio.to_thread(mejora.informe, dia, memoria)
 
 
 # ---------- calendario: vive en el cerebro; el PC enlazado solo lo pasa ----------

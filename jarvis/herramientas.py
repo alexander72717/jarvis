@@ -110,6 +110,8 @@ GRUPOS = [
     ({"calendario_agregar", "calendario_ver", "calendario_completar", "calendario_quitar", "calendario_mostrar"},
      ("calendario", "agenda", "semana", "qué tengo", "que tengo", "tengo que", "tengo un", "tengo una", "tarea", "lunes", "martes", "miércoles", "miercoles",
       "jueves", "viernes", "sábado", "sabado", "domingo", "ya hice", "ya terminé", "ya termine", "para hoy", "para mañana", "pendiente")),
+    ({"mejoras_nocturnas", "aplicar_mejoras"}, ("mejora", "arreglo", "anoche", "aplica", "aplícal", "aplical", "descart", "fallaste",
+                                                  "fallos", "cómo funcionaste", "como funcionaste", "revisa cómo", "revisa como")),
     ({"portapapeles_historial"}, ("copié", "copie", "portapapeles", "copiado")),
     ({"modo_enfoque", "salir_enfoque"}, ("enfoque", "concentrar", "concentrarme", "no me interrumpas", "pomodoro")),
     ({"uso_de_tokens"}, ("token", "cuota", "cuánto he gastado", "cuanto he gastado", "cuánto me queda", "cuanto me queda")),
@@ -1059,4 +1061,4 @@ async def guardar_en_pc(ctx, archivo=None, carpeta="Descargas"):
 
 
 # herramientas que viven en su propio módulo (se registran al importarlas)
-from . import analisis, calendario, claude_code, enfoque, escritorio, habilidades, impresion3d, modos, notion, piezas, proyectos, registro, respaldo, tareas, vigilancias  # noqa: E402,F401
+from . import analisis, calendario, claude_code, mejora, enfoque, escritorio, habilidades, impresion3d, modos, notion, piezas, proyectos, registro, respaldo, tareas, vigilancias  # noqa: E402,F401
