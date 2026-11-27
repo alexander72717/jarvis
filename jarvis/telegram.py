@@ -120,7 +120,10 @@ class Telegram:
         await self.llamar("sendMessage", json={"chat_id": chat, "text": respuesta[:4000] or "…"})
         if hablado and respuesta:
             try:
-                mp3 = await voz.sintetizar(respuesta[:1500])
-                await self.llamar("sendVoice", data={"chat_id": chat}, files={"voice": ("jarvis.mp3", mp3, "audio/mpeg")})
+                audio = await voz.sintetizar(respuesta[:1500])
+                if voz.tipo_de_audio(audio) == "audio/mpeg":
+                    await self.llamar("sendVoice", data={"chat_id": chat}, files={"voice": ("jarvis.mp3", audio, "audio/mpeg")})
+                else:  # la voz local da WAV: Telegram lo recibe como audio, no como nota de voz
+                    await self.llamar("sendAudio", data={"chat_id": chat}, files={"audio": ("jarvis.wav", audio, "audio/wav")})
             except Exception as e:  # noqa: BLE001
                 log.warning("voz telegram: %s", e)

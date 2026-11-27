@@ -1,7 +1,6 @@
 """Dónde muestra JARVIS un tablero de análisis: en el panel de todas las pantallas o, si este equipo es Windows
 y piensa solo, en una ventana propia. Con el cerebro en el servidor siempre va al panel (el servidor no abre ventanas)."""
 import re
-import subprocess
 import unicodedata
 
 from . import config
@@ -23,12 +22,7 @@ def _claves(texto: str) -> set[str]:
 def _abrir_ventana(ruta: str):
     from . import aperturas
 
-    url = URL + ruta
-    navegador = aperturas.ruta_navegador("edge") or aperturas.ruta_navegador("chrome")
-    if navegador:
-        subprocess.Popen([navegador, f"--app={url}", "--window-size=1320,860", "--autoplay-policy=no-user-gesture-required"])
-    else:
-        aperturas.abrir_web(url, None)
+    aperturas.abrir_web(URL + ruta, None)  # en tu navegador de siempre
 
 
 async def mostrar_tablero(ctx, t: dict, donde: str = "auto") -> str:

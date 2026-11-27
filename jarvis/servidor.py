@@ -201,15 +201,10 @@ async def tecla_pulsada():
         await difundir({"type": "tecla"})
         return
     if lateral:
-        return  # el panel todavía se está creando: se abre igual
-    from . import aperturas
-
-    ruta = aperturas.ruta_navegador("edge") or aperturas.ruta_navegador("chrome")
-    url = URL_APP + "/?tecla=1"
-    if ruta:
-        subprocess.Popen([ruta, f"--app={url}", "--window-size=1100,860", "--autoplay-policy=no-user-gesture-required"])
-    else:
-        os.startfile(url)
+        return  # la conversación todavía se está creando: se abre igual
+    # la isla no está corriendo: se arranca (ella se abre sola, sin navegador)
+    subprocess.Popen([str(config.RAIZ / ".venv" / "Scripts" / "pythonw.exe"), str(config.RAIZ / "scripts" / "jarvis_lateral.pyw")],
+                     cwd=config.RAIZ, creationflags=0x08000000)
 
 
 async def tarea_recordatorios():
@@ -311,6 +306,7 @@ async def vida(app):
     await router.iniciar()
     await silencio.recuperar_tras_cierre()
     tareas = [asyncio.create_task(t()) for t in (tarea_metricas, tarea_router, tarea_recordatorios, silencio.vigilante)]
+    tareas.append(asyncio.create_task(asyncio.to_thread(voz.precalentar)))  # la primera frase no debe tardar
     tareas.append(asyncio.create_task(tecla.escuchar(tecla_pulsada)))
     tareas.append(asyncio.create_task(musica.observador()))
     tareas.append(asyncio.create_task(ENLACE.mantener(router, memoria)))
@@ -515,7 +511,7 @@ async def tts(texto: str, voz_id: str | None = None, velocidad: str = "+0%"):
         audio = await voz.sintetizar(texto, voz_id, velocidad)
     except Exception as e:  # noqa: BLE001
         return JSONResponse({"error": str(e)}, 503)
-    return Response(audio, media_type="audio/mpeg", headers={"Cache-Control": "max-age=3600"})
+    return Response(audio, media_type=voz.tipo_de_audio(audio), headers={"Cache-Control": "max-age=3600"})
 
 
 @app.get("/api/voces")
@@ -970,22 +966,38 @@ async def push_suscribir(request: Request, datos: dict = Body(...)):
 
 @app.get("/api/qr_celular")
 async def qr_celular():
-    """(En el PC) Pide al cerebro un código de un solo uso y lo devuelve como QR para escanear con el celular."""
+    """(En el PC) Un código de un solo uso como QR para escanear con el celular: de este mismo JARVIS o, si hay, del cerebro."""
     import base64
     import io
 
     import qrcode
 
-    if not ENLACE.activo:
-        return JSONResponse({"error": "Este JARVIS no está conectado a un cerebro (JARVIS_HUB)."}, 400)
-    try:
-        d = await ENLACE.pedir("POST", "/api/codigo_emparejar")
-    except Exception as e:  # noqa: BLE001
-        return JSONResponse({"error": f"El cerebro no responde: {e}"}, 503)
+    if ENLACE.activo:
+        try:
+            d = await ENLACE.pedir("POST", "/api/codigo_emparejar")
+        except Exception as e:  # noqa: BLE001
+            return JSONResponse({"error": f"El cerebro no responde: {e}"}, 503)
+    else:
+        d = await codigo_emparejar()
     base = (config.env("JARVIS_CELULAR_URL") or config.env("JARVIS_HUB")).rstrip("/")
+    if not base:
+        return JSONResponse({"error": "Falta JARVIS_CELULAR_URL en el .env (la dirección con la que el celular llega a este PC)."}, 400)
     buf = io.BytesIO()
     qrcode.make(f"{base}/?emparejar={d['codigo']}", box_size=9, border=2).save(buf, format="PNG")
     return {"png": base64.b64encode(buf.getvalue()).decode(), "vence_en": d["vence_en"], "direccion": base}
+
+
+@app.get("/celular")
+async def pagina_celular():
+    """El QR para emparejar el celular (lo abre el menú de la isla en el navegador del PC)."""
+    return HTMLResponse("""<!doctype html><html lang="es"><head><meta charset="utf-8"><title>JARVIS · Celular</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#141414;color:#ececec;font:15px "Segoe UI",sans-serif;text-align:center}
+img{width:280px;background:#fff;padding:12px;border-radius:14px}small{color:#8e8e8e}</style></head><body><div>
+<h2 style="font-weight:500">Escanéalo con la cámara del celular</h2><div id="qr">Generando…</div>
+<p><small id="dir"></small><br><small>Vale 15 minutos y una sola vez. El celular necesita Tailscale encendido.</small></p></div>
+<script>fetch("/api/qr_celular").then(r=>r.json()).then(d=>{const q=document.getElementById("qr");
+if(d.error){q.textContent=d.error;return}q.innerHTML='<img alt="QR para emparejar el celular" src="data:image/png;base64,'+d.png+'">';
+document.getElementById("dir").textContent=d.direccion})</script></body></html>""")
 
 
 @app.post("/api/codigo_emparejar")

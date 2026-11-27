@@ -20,7 +20,8 @@ de IA con capa gratuita**. Cuando uno se agota, salta al siguiente sin que lo no
 
 ## Arranque en 1 clic
 
-Doble clic en **JARVIS** en el escritorio (o en `JARVIS.bat`). Se abre como app.
+Doble clic en `JARVIS-lateral.bat` (o, para que arranque con Windows, `scripts\instalar_inicio.ps1`): aparece la isla
+arriba al centro de la pantalla.
 La primera vez instala todo solo. Funciona **sin ninguna llave** con el proveedor de emergencia
 (Pollinations), pero es lento: pon al menos Groq y Gemini (2 minutos, sin tarjeta) y responde en ~1 s.
 
@@ -37,7 +38,7 @@ En la interfaz: **⚙ Ajustes → Llaves de IA gratis** → pega y "Guardar y co
 | OpenRouter | openrouter.ai/settings/keys | Descubre solo **todos** los modelos `:free` del momento |
 | NVIDIA NIM | build.nvidia.com | DeepSeek, Kimi, Qwen… |
 | SambaNova, Cohere, Cloudflare, Hugging Face | ver `.env.example` | Más reservas |
-| Ollama | ollama.com | 100% offline, en el PC o **en tu CasaOS** |
+| Ollama | ollama.com | 100% offline (`OLLAMA_URL`) |
 
 > Puedes poner varias llaves del mismo proveedor separadas por coma; cada una suma su propia cuota.
 
@@ -63,11 +64,11 @@ En la interfaz: **⚙ Ajustes → Llaves de IA gratis** → pega y "Guardar y co
 
 ## Voz
 
-- **Palabra clave**: activa el interruptor «JARVIS» y di *"Jarvis, ¿qué clima hace?"*. Si solo dices
-  "Jarvis", te responde con un tono y espera la orden. Decir "Jarvis" mientras habla lo interrumpe.
-- **Ctrl + Espacio** o el micrófono: hablar una vez. **Esc**: callarlo.
-- Voces neuronales gratis de Microsoft (edge-tts). Cambia la voz y velocidad en Ajustes.
-- Reconocimiento: el del navegador (Edge/Chrome). En otros navegadores usa Whisper de Groq.
+- En el PC hablas con la isla: un clic y el micrófono 🎤 de la conversación, o la **tecla rombo**. Graba con el micrófono
+  de Windows y lo transcribe Whisper (Groq). En el celular, el micrófono de la app.
+- Habla con la voz neuronal de Microsoft que elijas (por defecto **Alonso**, `VOZ` en `.env`), pedida directo a su
+  servicio desde JARVIS, sin abrir ningún navegador. Sin internet responde **Piper**, una voz que corre en el mismo PC
+  (`data/voces`, por ejemplo `es_MX-ald-medium` de huggingface.co/rhasspy/piper-voices). `VOZ_TONO` cambia el tono.
 
 ## Herramientas (31)
 
@@ -84,68 +85,37 @@ Otros: protocolos, `estado_ia` ("¿cuántos tokens me quedan?"), `enviar_al_tele
 2. Reinicia JARVIS y escríbele a tu bot: te responde con tu ID. Ponlo en `TELEGRAM_USUARIOS`.
 3. Los recordatorios también te llegan al teléfono. No abre puertos (usa long polling).
 
-## Servidor CasaOS (24/7)
+## Un servidor aparte (opcional)
 
-Con el PC apagado, JARVIS puede vivir en tu servidor (sin las herramientas de escritorio):
+JARVIS funciona entero en el PC. Si algún día quieres que piense en un servidor siempre encendido, el código lo
+sigue permitiendo: `scripts/desplegar_casaos.ps1` (desde PowerShell) lo sube con Docker y el PC se conecta a él como
+«nodo» con `JARVIS_HUB` y `JARVIS_HUB_CLAVE`; `scripts/ollama_servidor.sh` le pone una IA local con límites.
 
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts\desplegar_casaos.ps1 -Servidor 192.168.1.50 -Usuario casaos
-```
-
-O en CasaOS: *App Store → + → Instalar app personalizada → importar* `docker-compose.yml`.
-Abre `http://IP-del-servidor:8765`; la primera vez pide la clave que aparece en los logs
-(o pon la tuya en `JARVIS_CLAVE`). Instala **Ollama** desde la App Store de CasaOS y tendrás IA offline
-como último respaldo para todos tus dispositivos. Para que el PC consulte el servidor, llena
-`SERVIDOR_HOST`/`SERVIDOR_USUARIO` y configura una llave SSH (`ssh-keygen` + `ssh-copy-id`).
-
-## IA local en el servidor (ilimitada)
-
-`scripts/ollama_servidor.sh` instala Ollama en el CasaOS con límites (máx. 4 hilos con prioridad baja,
-5 GB de RAM, un modelo, se descarga tras 10 min sin uso) y usa la GPU NVIDIA si existe.
-Modo por defecto `IA_LOCAL_MODO=auto`: la conversación va a la nube (1–3 s) y la IA local hace el
-trabajo de fondo (aprender de ti) cuando nadie está hablando; si las cuotas gratis bajan del 30 %,
-JARVIS pasa solo a «local primero». Otros modos: `siempre`, `fondo`, `no` (también en Ajustes).
-En modo local, lo difícil (programar, explicar, analizar, pantalla, Notion…) sigue yendo a una IA
-potente, y si la local intenta «fingir» una acción sin usar la herramienta, se descarta y escala.
-
-## Un solo JARVIS en el PC y en el celular
+## El celular, directo al PC
 
 ```
- 📱 celular ──(Tailscale, HTTPS)──► 🧠 cerebro en el servidor (Docker): memoria, historial, recordatorios, IAs
- 💻 PC ───────── «nodo» ──────────┘   el PC le presta: abrir apps, Spotify, volumen, pantalla, Notion…
+ 📱 celular ──(Tailscale, HTTPS)──► 💻 JARVIS en el PC: memoria, historial, recordatorios, IAs y el escritorio
 ```
 
-1. En el servidor: `docker compose up -d --build` con su propio `.env` (`JARVIS_HOST=0.0.0.0`,
-   una `JARVIS_CLAVE` larga, tus llaves y `OLLAMA_URL=http://host.docker.internal:11434/v1`).
-2. HTTPS solo dentro de Tailscale (para el micrófono del celular):
-   `sudo tailscale serve --bg --https=8443 http://127.0.0.1:8765`
-3. En el `.env` del PC: `JARVIS_HUB=http://<ip-tailscale>:8765`, `JARVIS_HUB_CLAVE=<la misma clave>`,
-   `JARVIS_CELULAR_URL=https://<servidor>.<tailnet>.ts.net:8443`.
-4. En el PC: ⚙ → **📱 Conectar el celular** muestra un QR de un solo uso (15 min). Con Tailscale
-   encendido en el celular, escanéalo y queda conectado.
+1. En el `.env` del PC: `JARVIS_HOST=0.0.0.0`, una `JARVIS_CLAVE` larga y
+   `JARVIS_CELULAR_URL=https://<pc>.<tailnet>.ts.net:8443`.
+2. HTTPS solo dentro de Tailscale (el micrófono del celular lo exige): `tailscale serve --bg --https=8443 http://127.0.0.1:8765`
+3. Clic derecho en la isla → **Conectar el celular** abre un QR de un solo uso (15 min). Con Tailscale encendido en
+   el celular, escanéalo y queda conectado. Solo funciona con el PC encendido.
 
-**Archivos entre dispositivos** (pasan por tu servidor, dentro de Tailscale, y se borran a los 7 días):
-- PC → celular: «mándame al celular la factura que tengo en el escritorio» → JARVIS la busca en el PC
-  y aparece una tarjeta para descargarla en todas tus pantallas.
-- Celular → PC: en Android, **Compartir → JARVIS** (app instalada) o el 📎 de la app; luego
-  «guárdalo en el escritorio del PC». Nunca sobrescribe y nunca envía archivos con llaves (.env, SSH, .pem).
-- Por seguridad del navegador, la app no puede explorar sola los archivos del celular: tú eliges qué compartir.
+**Archivos entre dispositivos** (pasan por el PC, dentro de Tailscale, y se borran a los 7 días):
+- PC → celular: «mándame al celular la factura que tengo en el escritorio» → aparece una tarjeta para descargarla.
+- Celular → PC: en Android, **Compartir → JARVIS** (app instalada) o el 📎 de la app; luego «guárdalo en el escritorio
+  del PC». Nunca sobrescribe y nunca envía archivos con llaves (.env, SSH, .pem).
 
-Lo que dices en un dispositivo aparece en vivo en el otro. Desde el celular puedes pedir cosas al PC
-(«baja el volumen de mi PC», «abre Spotify») si está encendido; si el servidor cae, el PC sigue solo.
+## Visuales, tableros y calendario
 
-## Panel lateral y lienzo visual
-
-- **Panel lateral** (`JARVIS-lateral.bat`): una pestañita de luz en el borde de la pantalla; al tocarla, JARVIS se
-  desliza desde ese lado (orbe y respuesta) y se vuelve a guardar cuando sigues con otra cosa. Clic derecho: fijarlo
-  abierto, cambiar de lado o abrir la ventana grande. Usa su propio perfil de Edge, aparte de tu navegador.
 - **Lienzo visual**: cuando ver ayuda más que oír («muéstrame cómo está el PC», «explícame a fondo…») JARVIS dibuja
-  junto al chat un panel tipo HUD con medidores, diagramas animados, pasos o comparaciones. Va en un marco aislado,
-  sin acceso a la página ni a internet.
-- **Voz**: en Edge habla con la voz integrada del navegador (empieza en ~0,1 s); el núcleo queda de respaldo. En
-  Ajustes también salen las voces «Multilingual» (las más naturales) y `VOZ_TONO` en `.env` cambia el tono.
+  medidores, diagramas, pasos o comparaciones. En el PC se abren en tu navegador, aislados (sin acceso a internet
+  ni a nada más); en el celular, junto al chat.
+- Los **tableros de análisis** y el **calendario** también se abren en tu navegador.
 - JARVIS responde de memoria lo que ya sabe y busca en internet solo lo reciente; si una acción tarda, te dice
-  «en ello» mientras trabaja. Nuevas herramientas: `cerrar` (como darle a la X) y `crear_carpeta`.
+  «en ello» mientras trabaja.
 
 Ideas tomadas de [Maicol](https://github.com/streamlinxcompany-creator/Maicol), una versión modificada de JARVIS;
 sin sus cambios de permisos: todo lo delicado sigue pidiendo confirmación.
@@ -233,7 +203,14 @@ Corren sin nadie presente: lo que pediría confirmación se deniega, y una tarea
 
 ## La isla
 
-En el PC, JARVIS es solo una isla gris arriba al centro de la pantalla, con el aspecto de Windows 11 (esquinas y sombra del sistema, tu tema claro u oscuro). Muestra lo que vale la pena ver de un vistazo: la canción que suena con su portada, un aviso, cuando JARVIS habla o lo que viene en menos de una hora; sin nada de eso queda en reposo como una cápsula pequeña. Al pasar el ratón crece con los controles de música y lo próximo de tu día. Un clic (o la tecla rombo) despliega la conversación debajo de ella, y se vuelve a guardar cuando sigues con otra cosa; clic derecho para dejarla abierta o salir. Se aparta en juegos o presentaciones a pantalla completa. Toda la interfaz, también la del celular, va en grises: el estado de JARVIS se lee en el brillo y el pulso del orbe. La dibuja `scripts/jarvis_lateral.pyw` con `scripts/jarvis_isla.py`.
+En el PC, JARVIS es solo una isla gris arriba al centro de la pantalla, con el aspecto de Windows 11. Muestra lo que vale
+la pena ver de un vistazo: la canción que suena con su portada (y se tiñe apenas con su color), un aviso, cuando JARVIS
+habla o escucha, o lo que viene en menos de una hora; sin nada de eso queda en reposo como una cápsula pequeña. Al pasar
+el ratón crece con los controles de música y lo próximo de tu día. Un clic (o la tecla rombo) despliega debajo la
+conversación: una ventana propia de JARVIS, sin navegador, que se guarda sola cuando sigues con otra cosa. Clic derecho:
+dejarla abierta, conectar el celular o salir. Se aparta en juegos o presentaciones a pantalla completa. Toda la interfaz
+va en grises con toques de color sutiles. Lo dibujan `scripts/jarvis_lateral.pyw`, `scripts/jarvis_isla.py` y
+`scripts/jarvis_conversacion.py`.
 
 ## Mejora nocturna
 

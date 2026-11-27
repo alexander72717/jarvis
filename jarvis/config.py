@@ -47,7 +47,7 @@ def tratamiento() -> str:
 
 
 def voz() -> str:
-    return env("VOZ", "es-CO-GonzaloNeural")
+    return env("VOZ", "es-US-AlonsoNeural")
 
 
 def voz_tono() -> str:
