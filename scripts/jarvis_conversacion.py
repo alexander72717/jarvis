@@ -3,7 +3,8 @@
 Del mismo gris que la isla, con esquinas redondas y un borde fino. Muestra la charla mientras llega, habla con la voz de
 JARVIS (Alonso; Piper si no hay internet, por /api/tts), escucha con el micrófono de Windows (MCI, sin instalar nada) y pide permiso para lo
 peligroso. Siempre está conectada al núcleo, aunque esté guardada: así dice los avisos, los recordatorios y atiende
-el dictado (Win+Shift+K) y la tecla rombo. Los visuales, tableros y el calendario se abren en tu navegador.
+el dictado (Win+Shift+K) y la tecla rombo. El calendario de la semana se ve aquí mismo; los visuales y los tableros
+se abren en tu navegador.
 La abre scripts/jarvis_lateral.pyw (mismo proceso que la isla).
 """
 import ctypes
@@ -128,7 +129,7 @@ class Conversacion:
         self.fondo_id = self.c.create_image(0, 0, image=self.fondo_img, anchor="nw")
         # barra de arriba: nueva conversación, calendario, voz
         self._icono(self.W - 104 * e, 26 * e, "nueva", self.nueva)
-        self._icono(self.W - 70 * e, 26 * e, "calendario", lambda: webbrowser.open(self.url + "/calendario"))
+        self.btn_cal = self._icono(self.W - 70 * e, 26 * e, "calendario", self.alternar_calendario)
         self.btn_voz = self._icono(self.W - 36 * e, 26 * e, "voz", self.alternar_mudo)
         self.orbe_c = (self.W / 2, 74 * e)
 
@@ -141,6 +142,7 @@ class Conversacion:
         self.t.tag_configure("nota", foreground=C["tenue"], font=self.f_sub)
         self.t.tag_configure("aviso", foreground=C["tinte"])
         self.t.configure(state="disabled")
+        self._armar_calendario()
 
         # permiso pendiente: dos botones sobre la barra de escribir
         self.permiso = tk.Frame(v, bg=C["fondo"])
@@ -204,6 +206,9 @@ class Conversacion:
         """El orbe: plateado, con un matiz según lo que hace, y late mientras escucha, piensa o habla."""
         c, e = self.c, self.e
         c.delete("orbe")
+        if getattr(self, "cal_visible", False):  # con la semana abierta el orbe no se asoma detrás
+            self.v.after(400, self.animar)
+            return
         base = ESTADOS.get(self.estado, ESTADOS["espera"])
         t = time.time() - self.t0
         vivo = self.estado != "espera"
@@ -217,6 +222,180 @@ class Conversacion:
         c.create_oval(cx - r * 0.45, cy - r * 0.6, cx + r * 0.05, cy - r * 0.15, fill="#f4f6f8", outline="", tags="orbe")
         c.tag_raise("orbe", self.fondo_id)  # encima del fondo, debajo de lo demás
         self.v.after(50 if vivo and self.v.winfo_viewable() else 400, self.animar)
+
+    # ---------- calendario: la semana dentro de esta misma ventana ----------
+    def _armar_calendario(self):
+        e = self.e
+        self.cal_visible, self.cal_desde, self.cal_datos = False, "", None
+        self.cal_agregando, self.cal_serie = None, None  # día donde se escribe una tarea nueva / tarea repetida por quitar
+        self.f_hecha = tkfont.Font(family=self.f_sub.actual("family"), size=self.f_sub.actual("size"), overstrike=1)
+        self.f_dia = tkfont.Font(family=self.f.actual("family"), size=-round(20 * e), weight="bold")
+        self.cal = tk.Frame(self.v, bg=C["fondo"])
+        cab = tk.Frame(self.cal, bg=C["fondo"])
+        cab.pack(fill="x", pady=(0, round(8 * e)))
+        self.cal_titulo = tk.Label(cab, bg=C["fondo"], fg=C["texto"], font=self.f_boton, anchor="w")
+        self.cal_titulo.pack(side="left", fill="x", expand=True)
+        for texto, salto in (("›", 1), ("Hoy", 0), ("‹", -1)):
+            b = tk.Label(cab, text=texto, bg=C["caja"], fg=C["texto"], font=self.f_sub, padx=round(10 * e), pady=round(3 * e), cursor="hand2")
+            b.pack(side="right", padx=round(3 * e))
+            b.bind("<Button-1>", lambda _e, k=salto: self.cal_saltar(k))
+        self.cal_lienzo = tk.Canvas(self.cal, bg=C["fondo"], highlightthickness=0, bd=0)
+        self.cal_lienzo.pack(fill="both", expand=True)
+        self.cal_lista = tk.Frame(self.cal_lienzo, bg=C["fondo"])
+        ventana = self.cal_lienzo.create_window(0, 0, window=self.cal_lista, anchor="nw")
+        self.cal_lista.bind("<Configure>", lambda _e: self.cal_lienzo.configure(scrollregion=self.cal_lienzo.bbox("all")))
+        self.cal_lienzo.bind("<Configure>", lambda ev: self.cal_lienzo.itemconfigure(ventana, width=ev.width))
+        self.v.bind("<MouseWheel>", lambda ev: self.cal_visible and self.cal_lienzo.yview_scroll(-ev.delta // 120, "units"))
+
+    def mostrar_calendario(self, desde: str = ""):
+        e = self.e
+        self.cal_desde, self.cal_visible, self.cal_agregando, self.cal_serie = desde, True, None, None
+        self.cal.place(x=20 * e, y=52 * e, width=self.W - 40 * e, height=self.H - 52 * e - 90 * e)
+        self.c.itemconfigure(self.btn_cal, fill=C["tinte"])
+        self.cal_cargar()
+        self.v.after(5000, self._cal_al_dia)
+
+    def ocultar_calendario(self):
+        self.cal_visible = False
+        self.cal.place_forget()
+        self.c.itemconfigure(self.btn_cal, fill=C["sub"])
+
+    def alternar_calendario(self):
+        self.ocultar_calendario() if self.cal_visible else self.mostrar_calendario()
+
+    def _cal_al_dia(self):
+        """Lo que se anota por voz aparece solo; sin repintar mientras escribes una tarea o decides algo."""
+        if not self.cal_visible:
+            return
+        if self.cal_agregando is None and self.cal_serie is None:
+            self.cal_cargar()
+        self.v.after(5000, self._cal_al_dia)
+
+    def cal_cargar(self):
+        def traer():
+            try:
+                datos = json.loads(self.pedir("/api/calendario?desde=" + urllib.parse.quote(self.cal_desde)))
+            except (OSError, ValueError):
+                return
+            self.entrada_q.put({"type": "_calendario", "datos": datos})
+        threading.Thread(target=traer, daemon=True).start()
+
+    def cal_hacer(self, datos: dict):
+        def mandar():
+            self._intentar("/api/calendario", datos)
+            self.cal_cargar()
+        threading.Thread(target=mandar, daemon=True).start()
+
+    def cal_saltar(self, semanas: int):
+        if not semanas or not self.cal_datos:
+            self.cal_desde = ""
+        else:
+            from datetime import date, timedelta
+
+            self.cal_desde = (date.fromisoformat(self.cal_datos["desde"]) + timedelta(weeks=semanas)).isoformat()
+        self.cal_agregando = self.cal_serie = None
+        self.cal_cargar()
+
+    def cal_pintar(self, datos: dict | None = None):
+        if datos is not None:
+            if datos == self.cal_datos:
+                return
+            self.cal_datos = datos
+        d, e = self.cal_datos, self.e
+        if not d:
+            return
+        self.cal_titulo.configure(text=d["titulo"][:1].upper() + d["titulo"][1:])
+        for hijo in self.cal_lista.winfo_children():
+            hijo.destroy()
+        hoy = None
+        for dia in d["dias"]:
+            es_hoy = dia["fecha"] == d["hoy"]
+            caja = tk.Frame(self.cal_lista, bg="#262626" if es_hoy else C["caja"], padx=round(12 * e), pady=round(8 * e),
+                            highlightthickness=1, highlightbackground=C["tinte"] if es_hoy else C["caja"])
+            caja.pack(fill="x", pady=round(3 * e))
+            fondo = caja.cget("bg")
+            cab = tk.Frame(caja, bg=fondo)
+            cab.pack(fill="x")
+            tk.Label(cab, text=dia["numero"], bg=fondo, fg=C["tinte"] if es_hoy else C["texto"], font=self.f_dia).pack(side="left")
+            tk.Label(cab, text=dia["nombre"], bg=fondo, fg=C["sub"], font=self.f_sub).pack(side="left", padx=round(8 * e), pady=(round(5 * e), 0))
+            mas = tk.Label(cab, text="+", bg=fondo, fg=C["sub"], font=self.f, cursor="hand2")
+            mas.pack(side="right")
+            mas.bind("<Button-1>", lambda _e, f=dia["fecha"]: self._cal_agregar_en(f))
+            if self.cal_agregando == dia["fecha"]:
+                self._cal_entrada(caja, dia["fecha"])
+            for item in dia["items"]:
+                self._cal_fila(caja, dia["fecha"], item)
+            if not dia["items"] and self.cal_agregando != dia["fecha"]:
+                tk.Label(caja, text="Libre", bg=fondo, fg=C["tenue"], font=self.f_sub, anchor="w").pack(fill="x")
+            if es_hoy:
+                hoy = caja
+        if hoy is not None and self.cal_desde == "":  # la semana actual se abre mostrando hoy
+            self.v.after(50, lambda: hoy.winfo_exists() and self.cal_lienzo.yview_moveto(hoy.winfo_y() / max(1, self.cal_lista.winfo_height())))
+
+    def _cal_fila(self, caja, fecha: str, item: dict):
+        e, fondo = self.e, caja.cget("bg")
+        fila = tk.Frame(caja, bg=fondo)
+        fila.pack(fill="x", pady=(round(4 * e), 0))
+        if self.cal_serie == (fecha, item["id"]):  # algo que se repite: que se note si se quita un día o todos
+            tk.Label(fila, text=f"¿Quitar «{item['texto']}»?", bg=fondo, fg=C["texto"], font=self.f_sub, anchor="w",
+                     justify="left", wraplength=self.W - 100 * e).pack(fill="x")
+            botones = tk.Frame(fila, bg=fondo)
+            botones.pack(fill="x", pady=(round(4 * e), 0))
+            for texto, datos in (("Solo este día", {"accion": "quitar", "id": item["id"], "fecha": fecha}),
+                                 ("Todos los días", {"accion": "quitar", "id": item["id"]}), ("Cancelar", None)):
+                b = tk.Label(botones, text=texto, bg=C["fondo"], fg=C["texto"], font=self.f_sub, padx=round(8 * e),
+                             pady=round(2 * e), cursor="hand2")
+                b.pack(side="left", padx=(0, round(6 * e)))
+                b.bind("<Button-1>", lambda _e, x=datos: self._cal_quitar_serie(x))
+            return
+        marca = tk.Label(fila, text="\ue73a" if item["hecha"] else "\ue739", bg=fondo, fg=C["tinte"] if item["hecha"] else C["sub"],
+                         font=self.f_icono, cursor="hand2")
+        marca.pack(side="left")
+        marca.bind("<Button-1>", lambda _e: self.cal_hacer({"accion": "marcar", "id": item["id"], "fecha": fecha, "hecha": not item["hecha"]}))
+        texto = (f"{item['hora']}  " if item["hora"] else "") + item["texto"] + ("  ↻" if item["repite"] else "")
+        tk.Label(fila, text=texto, bg=fondo, fg=C["tenue"] if item["hecha"] else C["texto"], font=self.f_hecha if item["hecha"] else self.f_sub,
+                 anchor="w", justify="left", wraplength=self.W - 170 * e).pack(side="left", fill="x", expand=True, padx=round(6 * e))
+        quitar = tk.Label(fila, text="×", bg=fondo, fg=C["tenue"], font=self.f_sub, cursor="hand2")
+        quitar.pack(side="right")
+        quitar.bind("<Button-1>", lambda _e: self._cal_quitar(fecha, item))
+
+    def _cal_entrada(self, caja, fecha: str):
+        e = self.e
+        entrada = tk.Entry(caja, bg=C["fondo"], fg=C["texto"], insertbackground=C["texto"], font=self.f_sub, bd=0,
+                           highlightthickness=1, highlightbackground=C["borde"], highlightcolor=C["tinte"], relief="flat")
+        entrada.pack(fill="x", pady=(round(6 * e), round(2 * e)), ipady=round(4 * e))
+        tk.Label(caja, text="Ej.: 15:00 dentista · Enter para guardar, Esc para cancelar", bg=caja.cget("bg"), fg=C["tenue"],
+                 font=self.f_sub, anchor="w").pack(fill="x")
+        entrada.bind("<Return>", lambda _e: self._cal_guardar(fecha, entrada.get()))
+        entrada.bind("<Escape>", lambda _e: self._cal_agregar_en(None))
+        self.v.after(30, entrada.focus_set)
+
+    def _cal_agregar_en(self, fecha):
+        self.cal_agregando = None if fecha == self.cal_agregando else fecha
+        self.cal_pintar()
+
+    def _cal_guardar(self, fecha: str, texto: str):
+        m = re.match(r"\s*(\d{1,2}:\d{2})\s+(.+)", texto)  # «15:00 dentista»: con hora
+        hora, tarea = (m[1], m[2]) if m else ("", texto)
+        self.cal_agregando = None
+        if tarea.strip():
+            self.cal_hacer({"accion": "agregar", "texto": tarea.strip(), "fecha": fecha, "hora": hora, "repetir": ""})
+        else:
+            self.cal_pintar()
+
+    def _cal_quitar(self, fecha: str, item: dict):
+        if item["repite"]:
+            self.cal_serie = (fecha, item["id"])
+            self.cal_pintar()
+        else:
+            self.cal_hacer({"accion": "quitar", "id": item["id"]})
+
+    def _cal_quitar_serie(self, datos):
+        self.cal_serie = None
+        if datos:
+            self.cal_hacer(datos)
+        else:
+            self.cal_pintar()
 
     # ---------- conexión con el núcleo ----------
     def conectar(self):
@@ -339,8 +518,12 @@ class Conversacion:
                 self.callar()
             else:
                 self.alternar_mic()
-        elif tipo == "calendario_mostrar":
-            webbrowser.open(self.url + "/calendario?desde=" + urllib.parse.quote(ev.get("desde") or ""))
+        elif tipo == "calendario_mostrar":  # «muéstrame la semana»: aquí mismo, no en otra página
+            self.abrir()
+            self.mostrar_calendario(ev.get("desde") or "")
+        elif tipo == "_calendario":
+            if self.cal_visible:
+                self.cal_pintar(ev["datos"])
         elif tipo == "tablero_mostrar":
             webbrowser.open(self.url + "/tablero?id=" + urllib.parse.quote(ev.get("id", "")))
         elif tipo == "visual" and not ev.get("cerrar"):
@@ -406,6 +589,7 @@ class Conversacion:
         texto = (texto if texto is not None else self.entrada.get()).strip()
         if not texto or texto == "Escribe o habla…":
             return
+        self.ocultar_calendario()  # al hablarle, vuelve la conversación
         self.entrada.delete(0, "end")
         self.callar()
         self.escribir(texto, "usuario")

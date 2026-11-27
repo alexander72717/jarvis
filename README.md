@@ -113,7 +113,8 @@ sigue permitiendo: `scripts/desplegar_casaos.ps1` (desde PowerShell) lo sube con
 - **Lienzo visual**: cuando ver ayuda más que oír («muéstrame cómo está el PC», «explícame a fondo…») JARVIS dibuja
   medidores, diagramas, pasos o comparaciones. En el PC se abren en tu navegador, aislados (sin acceso a internet
   ni a nada más); en el celular, junto al chat.
-- Los **tableros de análisis** y el **calendario** también se abren en tu navegador.
+- Los **tableros de análisis** también se abren en tu navegador. El **calendario** de la semana se ve dentro de la misma
+  conversación (el botón 📅 o «muéstrame la semana»): ahí agregas, marcas y quitas tareas; en el celular, junto al chat.
 - JARVIS responde de memoria lo que ya sabe y busca en internet solo lo reciente; si una acción tarda, te dice
   «en ello» mientras trabaja.
 
@@ -218,7 +219,7 @@ Cada noche a las 11 (o al encender el PC, si estaba apagado) JARVIS junta lo que
 
 ## Calendario
 
-Lo que tienes que hacer tú: «anota para el viernes el examen», «todos los días repasar inglés», «¿qué tengo el jueves?», «ya terminé el informe» o «muéstrame la semana». El botón del calendario abre la semana completa, donde también puedes agregar, marcar y quitar. El saludo de la mañana incluye lo del día. Vive en el cerebro, así que es el mismo en el PC y en el celular.
+Lo que tienes que hacer tú: «anota para el viernes el examen», «todos los días repasar inglés», «¿qué tengo el jueves?», «ya terminé el informe» o «muéstrame la semana». El botón del calendario abre la semana completa dentro de la conversación, donde también puedes agregar, marcar y quitar. El saludo de la mañana incluye lo del día. Vive en el cerebro, así que es el mismo en el PC y en el celular.
 
 ## Memoria por proyecto y cierre del día
 
