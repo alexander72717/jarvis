@@ -233,7 +233,7 @@ Corren sin nadie presente: lo que pediría confirmación se deniega, y una tarea
 
 ## Mejora nocturna
 
-Cada noche a las 11 (o al encender el PC, si estaba apagado) JARVIS junta lo que le falló en el día: errores del registro, herramientas que fallaron y las veces que lo corregiste («eso no es», «no funcionó»). Si hay algo, Claude Code lo arregla en una copia aparte (rama `mejora/AAAA-MM-DD`) y JARVIS corre todas las pruebas sin tu `.env`. Por la mañana el saludo te cuenta qué arregló; nada se aplica hasta que dices «aplica las mejoras», que lo mezcla, lo sube al servidor (necesita `SERVIDOR_USUARIO` en el `.env`) y reinicia. También puedes pedir «revisa ya cómo funcionaste hoy» o «descarta los arreglos». Usa el cupo de tu cuenta de Claude.
+Cada noche a las 11 (o al encender el PC, si estaba apagado) JARVIS junta lo que le falló en el día: errores del registro, herramientas que fallaron y las veces que lo corregiste («eso no es», «no funcionó»). Si hay algo, Claude Code lo arregla en una copia aparte (rama `mejora/AAAA-MM-DD`); lo que parezca una llave se tapa antes de enviárselo. Por la mañana el saludo te cuenta qué arregló. Nada se ejecuta ni se aplica hasta que dices «aplica las mejoras»: entonces corre todas las pruebas sin tu `.env` y, si pasan, lo mezcla, lo sube al servidor (necesita `SERVIDOR_USUARIO` en el `.env`) y reinicia. También puedes pedir «revisa ya cómo funcionaste hoy» o «descarta los arreglos». Usa el cupo de tu cuenta de Claude.
 
 ## Calendario
 

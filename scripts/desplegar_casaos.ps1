@@ -29,6 +29,7 @@ $cmd = "set -e; cd $Destino; tar -xf jarvis.tar; rm jarvis.tar; [ -f .env ] || c
        "sed -i 's/^JARVIS_HOST=.*/JARVIS_HOST=0.0.0.0/' .env; " +
        "(docker compose up -d --build || sudo docker compose up -d --build) && sleep 4 && (docker logs --tail 15 jarvis 2>/dev/null || sudo docker logs --tail 15 jarvis)"
 ssh -t $destinoSsh $cmd
+if ($LASTEXITCODE -ne 0) { throw "Falló el despliegue en el servidor (código $LASTEXITCODE)." }
 
 Write-Host ""
 Write-Host "Listo: http://${Servidor}:8765  (la clave de acceso aparece en los logs de arriba o en /DATA/AppData/jarvis/data/clave.txt)"

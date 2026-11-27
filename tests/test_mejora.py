@@ -88,6 +88,13 @@ def main():
             mejora._guardar({"dia": dia, "inicio": f"{dia}T23:00", "estado": "sin fallos"})
             assert mejora.pendiente(noche) is None
             print("✓ distingue una revisión de tarde de la revisión nocturna")
+
+            pegado = mejora.texto_informe({"avisos": [], "trazas": [], "acciones": [],
+                                           "correcciones": [{"jarvis": "listo", "usuario": "no funcionó, mi llave es gsk_abcdefghijklmnopqrstuvwx"}]})
+            assert "gsk_" not in pegado and "[oculto]" in pegado, "una llave pegada no viaja a Claude"
+            mejora._guardar({"dia": ayer, "inicio": f"{ayer}T23:00", "estado": "lista", "rama": f"mejora/{ayer}"})
+            assert mejora._ultimo()["dia"] == dia and mejora._ultimo(solo_listas=True)["dia"] == ayer, "una revisión nueva no esconde la pendiente"
+            print("✓ tapa las llaves y no pierde arreglos pendientes de otro día")
     finally:
         rmtree(carpeta)
 

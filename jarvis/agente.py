@@ -371,7 +371,9 @@ class Agente:
                 except json.JSONDecodeError:
                     a = {}
                 c["args"] = json.dumps(a if isinstance(a, dict) else {}, ensure_ascii=False)
-            llamadas = [{"id": c["id"], "type": "function", "function": {"name": c["name"], "arguments": c["args"]},
+                # algunos modelos anteponen «functions.»: se quita aquí, antes de mirar si pide permiso
+                c["name"] = (c["name"] or "").rsplit(".", 1)[-1]
+            llamadas =[{"id": c["id"], "type": "function", "function": {"name": c["name"], "arguments": c["args"]},
                          **({"extra_content": c["extra"]} if c.get("extra") else {})} for c in fin["llamadas"]]
             m_asist = {"role": "assistant", "content": fin["texto"] or "", "tool_calls": llamadas}
             mensajes.append(m_asist)
