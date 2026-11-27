@@ -125,16 +125,20 @@ def _url_spotify(busqueda: str) -> str | None:
 def _buscar_url(busqueda: str) -> str | None:
     from ddgs import DDGS
 
+    fallos = 0
     for q in (f"{busqueda} site:open.spotify.com", f"{busqueda} spotify"):
         try:
             res = list(DDGS().text(q, max_results=12))
         except Exception:  # noqa: BLE001
+            fallos += 1
             continue
         for tipo in ("track", "artist", "playlist", "album"):
             for r in res:
                 m = re.match(rf"https://open\.spotify\.com/(?:intl-[\w-]+/)?({tipo})/(\w+)", r.get("href", ""))
                 if m:
                     return f"https://open.spotify.com/{m.group(1)}/{m.group(2)}"
+    if fallos == 2:  # no es que no exista: no se pudo buscar
+        raise ConnectionError("sin búsqueda")
     return None
 
 
@@ -222,7 +226,10 @@ async def poner(peticion: str | None = None) -> str:
                     return (f"Aún estoy aprendiendo tus gustos, así que retomé lo último: {x['titulo']} de {x['artista']}. "
                             "Cuanto más escuches, mejor elegiré.")
             busqueda = "Top 50 Colombia"
-    url = await asyncio.to_thread(_url_spotify, busqueda)
+    try:
+        url = await asyncio.to_thread(_url_spotify, busqueda)
+    except ConnectionError:
+        return "No pude buscar en internet ahora mismo; revisa la conexión y lo intento de nuevo."
     if not url:
         return f"No encontré «{busqueda}» en Spotify."
     resultado = await asyncio.to_thread(_abrir_y_pulsar, url, titulo)

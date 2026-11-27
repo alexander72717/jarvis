@@ -11,6 +11,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime
 from urllib.parse import quote, urlsplit
 
+import httpx
 from fastapi import Body, FastAPI, File, Form, Request, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -358,6 +359,16 @@ async def vida(app):
 
 
 app = FastAPI(title="JARVIS", lifespan=vida)
+
+
+@app.exception_handler(httpx.HTTPStatusError)
+async def error_del_cerebro(request: Request, e: httpx.HTTPStatusError):
+    """Lo que el PC pasa al cerebro conserva su respuesta: un «no existe» allá no es un error 500 aquí."""
+    try:
+        cuerpo = e.response.json()
+    except ValueError:
+        cuerpo = {"error": e.response.text[:200]}
+    return JSONResponse(cuerpo, e.response.status_code)
 app.mount("/static", StaticFiles(directory=config.WEB), name="static")
 
 LOCALES = {"127.0.0.1", "::1", "localhost"}

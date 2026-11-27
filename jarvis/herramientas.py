@@ -30,6 +30,8 @@ from . import config
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36"}
 http = httpx.AsyncClient(timeout=20, follow_redirects=True, headers=UA)
 
+# Wikimedia rechaza a quien se hace pasar por navegador: pide un nombre propio y cómo contactar
+UA_WIKI = {"User-Agent": "JARVIS/1.0 (asistente personal; https://github.com/alexander72717/jarvis)"}
 HERRAMIENTAS: dict[str, dict] = {}
 
 
@@ -408,11 +410,12 @@ async def noticias(ctx, tema=None, cantidad=8):
 
 @herramienta("wikipedia", "Resumen de un tema en Wikipedia en español.", {"tema": P("string", "Tema a consultar")}, ["tema"])
 async def wikipedia(ctx, tema):
-    r = await http.get("https://es.wikipedia.org/w/api.php", params={"action": "opensearch", "search": tema, "limit": 1, "format": "json"})
+    r = await http.get("https://es.wikipedia.org/w/api.php", params={"action": "opensearch", "search": tema, "limit": 1, "format": "json"}, headers=UA_WIKI)
+    r.raise_for_status()
     titulos = r.json()[1]
     if not titulos:
         return "No encontré ese tema en Wikipedia."
-    s = await http.get(f"https://es.wikipedia.org/api/rest_v1/page/summary/{urllib.parse.quote(titulos[0])}")
+    s = await http.get(f"https://es.wikipedia.org/api/rest_v1/page/summary/{urllib.parse.quote(titulos[0])}", headers=UA_WIKI)
     d = s.json()
     return f"{d.get('title')}: {d.get('extract')}\n{d.get('content_urls', {}).get('desktop', {}).get('page', '')}"
 
