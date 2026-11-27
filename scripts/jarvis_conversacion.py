@@ -3,8 +3,8 @@
 Del mismo gris que la isla, con esquinas redondas y un borde fino. Muestra la charla mientras llega, habla con la voz de
 JARVIS (Alonso; Piper si no hay internet, por /api/tts), escucha con el micrófono de Windows (MCI, sin instalar nada) y pide permiso para lo
 peligroso. Siempre está conectada al núcleo, aunque esté guardada: así dice los avisos, los recordatorios y atiende
-el dictado (Win+Shift+K) y la tecla rombo. El calendario de la semana se ve aquí mismo; los visuales y los tableros
-se abren en tu navegador.
+el dictado (Win+Shift+K) y la tecla rombo. El calendario de la semana se ve aquí mismo; los visuales y los tableros, en
+el visor (scripts/jarvis_visor.py), pegado al lado. Nada se abre en un navegador.
 La abre scripts/jarvis_lateral.pyw (mismo proceso que la isla).
 """
 import ctypes
@@ -21,7 +21,7 @@ import tkinter.font as tkfont
 import urllib.parse
 import urllib.request
 import uuid
-import webbrowser
+import subprocess
 from html import escape
 from pathlib import Path
 
@@ -525,10 +525,27 @@ class Conversacion:
             if self.cal_visible:
                 self.cal_pintar(ev["datos"])
         elif tipo == "tablero_mostrar":
-            webbrowser.open(self.url + "/tablero?id=" + urllib.parse.quote(ev.get("id", "")))
-        elif tipo == "visual" and not ev.get("cerrar"):
+            url = self.url + "/tablero?id=" + urllib.parse.quote(ev.get("id", ""))
+            self.abrir()
+            self.abrir_visor(ev.get("titulo") or "Análisis", url=url)
+            self._enlace(f"◈ {ev.get('titulo') or 'Análisis'} · ver", lambda: self.abrir_visor(ev.get("titulo") or "Análisis", url=url))
+        elif tipo == "visual" and ev.get("cerrar"):
+            self.cerrar_visor()
+        elif tipo == "visual":
+            self.abrir()
             self.abrir_visual(ev)
-            self.escribir(f"◈ {ev.get('titulo') or 'Visual'}: lo abrí en tu navegador", "nota")
+            self._enlace(f"◈ {ev.get('titulo') or 'Visual'} · ver", lambda: self.abrir_visual(ev))
+        elif tipo == "_qr":
+            if ev.get("error"):
+                self.escribir(ev["error"], "nota")
+            else:
+                self.qr_img = tk.PhotoImage(data=ev["png"])  # se guarda: sin referencia, tk borra la imagen
+                self.escribir("Escanéalo con la cámara del celular (con Tailscale encendido). Vale 15 minutos y una sola vez.", "aviso")
+                self.t.configure(state="normal")
+                self.t.insert("end", "\n")
+                self.t.image_create("end", image=self.qr_img, padx=round(8 * self.e), pady=round(6 * self.e))
+                self.t.configure(state="disabled")
+                self.t.see("end")
         elif tipo == "control_aviso":  # alguien toma (o suelta) el control del PC desde el celular
             self.escribir(ev.get("texto", ""), "aviso")
             if ev.get("activo"):
@@ -545,7 +562,7 @@ class Conversacion:
             self.decir(resto)
         self.texto_actual, self.ptr_voz = "", 0
 
-    def escribir(self, texto: str, estilo: str):
+    def escribir(self, texto: str, estilo: str | tuple):
         self.t.configure(state="normal")
         if self.t.index("end-1c") != "1.0":
             self.t.insert("end", "\n")
@@ -562,8 +579,66 @@ class Conversacion:
         self.t.delete("1.0", "end")
         self.t.configure(state="disabled")
 
+    # ---------- el visor: visuales y tableros al lado de la conversación, sin navegador ----------
+    def abrir_visor(self, titulo: str, url: str | None = None, archivo: Path | None = None):
+        self.cerrar_visor()
+        e = self.e
+        x, y = self.v.winfo_rootx(), self.v.winfo_rooty()
+        if not self.v.winfo_viewable():  # guardada: se calcula dónde quedará al abrirse
+            x, y = (user32.GetSystemMetrics(0) - self.W) // 2, round(52 * e)
+        ancho = min(round(780 * e), x - round(28 * e))
+        izquierda = ancho >= round(420 * e)
+        if not izquierda:  # sin espacio a la izquierda (pantalla angosta): a la derecha
+            ancho = min(round(780 * e), user32.GetSystemMetrics(0) - (x + self.W) - round(28 * e))
+        vx = x - ancho - round(12 * e) if izquierda else x + self.W + round(12 * e)
+        # pywebview mide en píxeles lógicos (a escala 100 %): se convierte desde los reales de la pantalla
+        lugar = (vx, y, max(ancho, round(360 * e)), self.H)
+        orden = [str(RAIZ / ".venv" / "Scripts" / "pythonw.exe"), str(RAIZ / "scripts" / "jarvis_visor.py"), "--titulo", titulo]
+        for nombre, valor in zip(("--x", "--y", "--ancho", "--alto"), lugar):
+            orden += [nombre, str(round(valor / e))]
+        orden += ["--url", url] if url else ["--archivo", str(archivo)]
+        self.visor = subprocess.Popen(orden, cwd=RAIZ, creationflags=0x08000000)
+
+    def cerrar_visor(self):
+        visor = getattr(self, "visor", None)
+        if visor and visor.poll() is None:
+            visor.terminate()
+        self.visor = None
+
+    def pids_visor(self) -> set[int]:
+        """El visor y sus hijos: el pythonw del entorno arranca el Python de verdad como un proceso aparte."""
+        visor = getattr(self, "visor", None)
+        if not visor or visor.poll() is not None:
+            return set()
+        import psutil
+
+        try:
+            return {visor.pid} | {h.pid for h in psutil.Process(visor.pid).children(recursive=True)}
+        except psutil.Error:
+            return {visor.pid}
+
+    def _enlace(self, texto: str, accion):
+        """Una línea en la charla que vuelve a abrir lo que se mostró."""
+        etiqueta = f"enlace{uuid.uuid4().hex[:6]}"
+        self.t.tag_configure(etiqueta, foreground=C["tinte"], underline=False)
+        self.t.tag_bind(etiqueta, "<Button-1>", lambda _e: accion())
+        self.t.tag_bind(etiqueta, "<Enter>", lambda _e: self.t.config(cursor="hand2"))
+        self.t.tag_bind(etiqueta, "<Leave>", lambda _e: self.t.config(cursor="arrow"))
+        self.escribir(texto, ("nota", etiqueta))
+
+    def mostrar_qr(self):
+        """Clic derecho en la isla → Conectar el celular: el QR aparece aquí mismo."""
+        def traer():
+            try:
+                d = json.loads(self.pedir("/api/qr_celular"))
+            except (OSError, ValueError) as e:
+                d = {"error": f"No pude generar el código: {e}"}
+            self.entrada_q.put({"type": "_qr", **d})
+        self.ocultar_calendario()
+        threading.Thread(target=traer, daemon=True).start()
+
     def abrir_visual(self, ev: dict):
-        """Lo que JARVIS dibuja se abre en tu navegador, sin red ni acceso a nada (igual que antes en el lienzo)."""
+        """Lo que JARVIS dibuja se ve en el visor, sin red ni acceso a nada (igual que antes en el lienzo)."""
         try:
             css = (RAIZ / "web" / "lienzo.css").read_text(encoding="utf-8")
         except OSError:
@@ -573,16 +648,22 @@ class Conversacion:
                   "script-src 'unsafe-inline'; img-src data: blob:; font-src data:\">"
                   f"<style>{css}</style></head><body><main class=\"lienzo-contenido\">{ev.get('html') or ''}</main></body></html>")
         # en un marco aislado (sin acceso a la página que lo abre ni a cambiar de dirección), como antes en el lienzo
+        titulo = escape(ev.get("titulo") or "JARVIS")
         html = ('<!doctype html><html lang="es"><head><meta charset="utf-8">'
-                f"<title>{escape(ev.get('titulo') or 'JARVIS')}</title><style>html,body{{margin:0;height:100%;background:#121212}}"
-                "iframe{border:0;width:100%;height:100%}</style></head><body>"
+                f"<title>{titulo}</title><style>html,body{{margin:0;height:100%;background:#1f1f1f;color:#ececec;"
+                "font:600 12px 'Segoe UI',sans-serif;display:flex;flex-direction:column}"
+                "header{display:flex;align-items:center;padding:12px 14px 10px 18px;letter-spacing:.2em;text-transform:uppercase;color:#a9bed4}"
+                "header b{flex:1;font-weight:600}button{border:0;background:none;color:#9a9a9a;font-size:15px;width:30px;height:30px;"
+                "border-radius:8px;cursor:pointer}button:hover{background:#2e2e2e;color:#fff}"
+                "iframe{border:0;flex:1;width:100%}</style></head><body>"
+                f'<header><b>{titulo}</b><button title="Cerrar (Esc)" onclick="window.close()">✕</button></header>'
                 f'<iframe sandbox="allow-scripts" srcdoc="{escape(dentro, quote=True)}"></iframe></body></html>')
         for viejo in Path(tempfile.gettempdir()).glob("jarvis_visual_*.html"):
             if time.time() - viejo.stat().st_mtime > 3600:
                 viejo.unlink(missing_ok=True)
         ruta = Path(tempfile.gettempdir()) / f"jarvis_visual_{uuid.uuid4().hex[:6]}.html"
         ruta.write_text(html, encoding="utf-8")
-        webbrowser.open(ruta.as_uri())
+        self.abrir_visor(ev.get("titulo") or "Visual", archivo=ruta)
 
     # ---------- escribir y hablarle ----------
     def enviar(self, texto: str | None = None):

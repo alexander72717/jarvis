@@ -71,12 +71,11 @@ def main():
     assert a.buscar("por que terminamos")["id"] == t["id"], "se encuentra por su título para retomarlo"
     print("✓ se cierra el análisis y el tablero queda guardado para retomarlo por nombre")
 
-    abiertas = []
-    s._abrir_ventana = abiertas.append  # sin abrir una ventana de verdad en la prueba
     ctx_pc = Contexto(router=None, memoria=None, canal="voz", difundir=difundir)
     lugar = asyncio.run(s.mostrar_tablero(ctx_pc, t, "ventana"))
-    assert "ventana" in lugar and abiertas == [f"/tablero?id={t['id']}"]
-    print("✓ en el PC lo abre en una ventana propia")
+    assert lugar == "en tu panel", "nunca en un navegador aparte: en el PC va al visor junto a la conversación"
+    assert any(e.get("type") == "tablero_mostrar" and e.get("id") == t["id"] for e in eventos)
+    print("✓ pedido «en ventana», igual se muestra en las pantallas de JARVIS")
 
     otro = a.crear("Análisis")
     a.activar(otro)

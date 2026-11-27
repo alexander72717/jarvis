@@ -100,7 +100,7 @@ sigue permitiendo: `scripts/desplegar_casaos.ps1` (desde PowerShell) lo sube con
 1. En el `.env` del PC: `JARVIS_HOST=0.0.0.0`, una `JARVIS_CLAVE` larga y
    `JARVIS_CELULAR_URL=https://<pc>.<tailnet>.ts.net:8443`.
 2. HTTPS solo dentro de Tailscale (el micrófono del celular lo exige): `tailscale serve --bg --https=8443 http://127.0.0.1:8765`
-3. Clic derecho en la isla → **Conectar el celular** abre un QR de un solo uso (15 min). Con Tailscale encendido en
+3. Clic derecho en la isla → **Conectar el celular** muestra en la conversación un QR de un solo uso (15 min). Con Tailscale encendido en
    el celular, escanéalo y queda conectado. Solo funciona con el PC encendido.
 
 **Archivos entre dispositivos** (pasan por el PC, dentro de Tailscale, y se borran a los 7 días):
@@ -110,11 +110,15 @@ sigue permitiendo: `scripts/desplegar_casaos.ps1` (desde PowerShell) lo sube con
 
 ## Visuales, tableros y calendario
 
+Nada se abre en una página aparte: todo se ve dentro de JARVIS.
 - **Lienzo visual**: cuando ver ayuda más que oír («muéstrame cómo está el PC», «explícame a fondo…») JARVIS dibuja
-  medidores, diagramas, pasos o comparaciones. En el PC se abren en tu navegador, aislados (sin acceso a internet
-  ni a nada más); en el celular, junto al chat.
-- Los **tableros de análisis** también se abren en tu navegador. El **calendario** de la semana se ve dentro de la misma
-  conversación (el botón 📅 o «muéstrame la semana»): ahí agregas, marcas y quitas tareas; en el celular, junto al chat.
+  medidores, diagramas, pasos o comparaciones. En el PC salen en el **visor**, una ventana redonda pegada al lado de la
+  conversación (`scripts/jarvis_visor.py`), aislados: sin acceso a internet ni a nada más. ✕ o Esc lo cierran, y en la
+  charla queda un «◈ … · ver» para volver a abrirlo.
+- Los **tableros de análisis** también se abren en el visor, con todo lo que hacen (mover, conectar, responderle).
+- El **calendario** de la semana se ve dentro de la misma conversación (el botón 📅 o «muéstrame la semana»): ahí
+  agregas, marcas y quitas tareas. El **QR para el celular** aparece en la conversación.
+- El visor usa el motor web que ya trae Windows (WebView2, por pywebview): no abre ningún navegador ni ventana de Edge.
 - JARVIS responde de memoria lo que ya sabe y busca en internet solo lo reciente; si una acción tarda, te dice
   «en ello» mientras trabaja.
 

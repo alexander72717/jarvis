@@ -113,7 +113,7 @@ class Lateral:
     def menu(self, e):
         m = tk.Menu(self.raiz, tearoff=0, bd=0, font=("Segoe UI", 10))
         m.add_command(label=("✓  " if self.prefs["fijo"] else "     ") + "Dejar la conversación abierta", command=self.alternar_fijo)
-        m.add_command(label="     Conectar el celular", command=lambda: __import__("webbrowser").open(URL + "/celular"))
+        m.add_command(label="     Conectar el celular", command=lambda: (self.mostrar(), self.conv.mostrar_qr()))
         m.add_separator()
         m.add_command(label="     Salir de JARVIS", command=self.salir)
         m.tk_popup(e.x_root, e.y_root)
@@ -159,6 +159,7 @@ class Lateral:
 
     def esconder(self):
         if self.abierto:
+            self.conv.cerrar_visor()  # lo que se mostraba al lado se guarda con ella
             self.desenrollar(1.0, 0.0, 0.18)
             self.conv.v.withdraw()  # sigue conectada: JARVIS puede terminar de hablar y decir los avisos
         self.abierto = False
@@ -181,7 +182,8 @@ class Lateral:
                 self.mostrar()
             if self.abierto and not self.prefs["fijo"] and time.time() - self.mostrado > 1.0:
                 activa = user32.GetForegroundWindow()
-                propia = bool(activa) and proceso(activa) == os.getpid()  # la isla, la conversación o su menú
+                # la isla, la conversación, su menú o el visor que muestra algo a su lado
+                propia = bool(activa) and proceso(activa) in {os.getpid()} | self.conv.pids_visor()
                 if propia:
                     self.tuvo_foco = True
                 # solo se guarda si llegó a tener el foco y lo perdió: si Windows no se lo dio, no la cierra por eso
