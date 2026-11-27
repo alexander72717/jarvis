@@ -1,7 +1,7 @@
 /* Tablero de análisis de JARVIS: mismo HUD que el lienzo (cian sobre azul noche), pero infinito y vivo. */
 :root {
   --fondo: #0e0e0e; --panel: rgba(23, 23, 23, .82); --borde: rgba(209, 209, 209, .2);
-  --cian: #d1d1d1; --cian-2: #e8e8e8; --texto: #f5f5f5; --tenue: #9c9c9c;
+  --cian: #a9bed4; --cian-2: #e8e8e8; --texto: #f5f5f5; --tenue: #9c9c9c;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: var(--fondo); color: var(--texto);

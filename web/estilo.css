@@ -814,3 +814,14 @@ body.lateral.lateral .barra-inf { background: #2a2a2a; border-color: transparent
 body.lateral.lateral .barra-inf:focus-within { border-color: rgba(255, 255, 255, .16); }
 body.lateral.lateral #entrada::placeholder { color: #6e6e6e; }
 body.lateral.lateral .lienzo, body.lateral.lateral #lienzo-marco, body.lateral.lateral #lienzo-tablero { background: #1a1a1a; }
+
+/* toques de color: un azul grisáceo apenas visible donde algo está activo, para que los grises no se vean muertos */
+body { --tinte: #9fb4cc; }
+body.limpio .barra-inf:focus-within::before, body.lateral.lateral .barra-inf:focus-within { border-color: rgba(159, 180, 204, .38); }
+body.limpio .barra-inf .mic.activo, body.lateral.lateral .mic.activo { background: rgba(150, 215, 185, .16); }
+body.limpio .barra-inf .mic.activo svg, body.lateral.lateral .mic.activo svg { stroke: #c4e8d4; }
+body.limpio .msg.usuario { background: #23272c; }
+body.limpio .chip.ok { color: #8fa6bd; }
+body.limpio .cajon input[type=checkbox], body.limpio .cajon input[type=range] { accent-color: var(--tinte); }
+body.limpio .sugerencias button:hover { border-color: rgba(159, 180, 204, .4); }
+body.lateral.lateral .subtitulo .usuario { color: #8fa1b4; }

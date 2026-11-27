@@ -265,9 +265,9 @@ const lienzo = $("#reactor"), g2 = lienzo.getContext("2d");
 const nodos = {};       // id proveedor -> {ang, estado}
 const rayos = [];       // efectos de rotación/selección
 let nivelSuave = 0, tiempo = 0, vozNativa = false, pulsoVoz = 0;
-// en grises: el estado se nota en el brillo y el pulso (escuchando, casi blanca; pensando, más tenue y rápida)
-const ACENTOS = { espera: [176, 176, 176], escuchando: [245, 245, 245], pensando: [140, 140, 140], hablando: [214, 214, 214], error: [196, 112, 112], herramienta: [156, 156, 156] };
-let colorActual = [176, 176, 176];
+// grises con un matiz apenas visible: menta al escuchar, ámbar al pensar, azul al hablar (el brillo y el pulso hacen el resto)
+const ACENTOS = { espera: [172, 178, 186], escuchando: [196, 232, 212], pensando: [214, 196, 162], hablando: [180, 200, 226], error: [206, 122, 122], herramienta: [190, 182, 220] };
+let colorActual = [172, 178, 186];
 
 function rgba(c, a) { return `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`; }
 

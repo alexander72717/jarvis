@@ -49,6 +49,16 @@ def main():
     assert dibujo.contenido({"agenda": {"proxima": {"texto": "x", "cuando": ahora + 2 * 3600}}}, ahora)["tipo"] == "reposo", "lo lejano solo al crecer"
     assert dibujo.faltan(ahora + 3900, ahora) == "en 1 h 05" and dibujo.faltan(ahora - 5, ahora) == "ahora"
     print("✓ prioridad: aviso, JARVIS escuchando, música y lo que viene en menos de una hora")
+
+    from PIL import Image
+
+    gris = Image.new("RGB", (40, 40), (120, 120, 120))
+    rojo = Image.new("RGB", (40, 40), (200, 30, 30))
+    assert dibujo.tinte_de(gris) is None, "una portada gris no tiñe nada"
+    r, g, b = (int(dibujo.tinte_de(rojo)[i:i + 2], 16) for i in (1, 3, 5))
+    assert r > g + 40 and r > b + 40 and min(r, g, b) > 90, "toma el color de la portada, pero suave"
+    assert dibujo.mezcla("#000000", "#ffffff", 0.5) == "#808080"
+    print("✓ la isla se tiñe apenas con el color de cada portada")
     print("\nTodas las pruebas pasaron.")
 
 

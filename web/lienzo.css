@@ -2,7 +2,7 @@
    Él solo escribe el contenido (tarjetas, medidores, pasos, diagramas SVG…); el estilo HUD ya viene de aquí. */
 :root {
   --fondo: #0e0e0e; --tarjeta: rgba(29, 29, 29, .72); --borde: rgba(209, 209, 209, .18);
-  --cian: #d1d1d1; --cian-2: #e8e8e8; --texto: #f5f5f5; --tenue: #9c9c9c;
+  --cian: #a9bed4; --cian-2: #e8e8e8; --texto: #f5f5f5; --tenue: #9c9c9c;
   --ok: #3dffa8; --alerta: #ffb547; --critico: #ff4d5e;
   --c: var(--cian);
 }

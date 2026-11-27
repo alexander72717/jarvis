@@ -7,6 +7,7 @@ Se aparta en juegos o presentaciones a pantalla completa.
 La abre scripts/jarvis_lateral.pyw (mismo proceso). Los datos salen de /api/isla.
 """
 import base64
+import colorsys
 import ctypes
 import io
 import json
@@ -17,6 +18,7 @@ import tkinter as tk
 import tkinter.font as tkfont
 import urllib.request
 import winreg
+from collections import Counter
 from ctypes import wintypes
 
 from PIL import Image, ImageDraw, ImageTk
@@ -40,8 +42,28 @@ def paleta() -> dict:
     """Los grises de los menús flotantes de Windows 11, en tu tema (sin color: todo JARVIS va en grises)."""
     claro = _registro(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 0) == 1
     if claro:
-        return {"claro": True, "fondo": "#f3f3f3", "texto": "#1c1c1c", "sub": "#6b6b6b", "boton": "#e4e4e4", "acento": "#7a7a7a"}
-    return {"claro": False, "fondo": "#1f1f1f", "texto": "#f2f2f2", "sub": "#9a9a9a", "boton": "#2e2e2e", "acento": "#c9c9c9"}
+        return {"claro": True, "fondo": "#f3f3f3", "texto": "#1c1c1c", "sub": "#6b6b6b", "boton": "#e4e4e4", "acento": "#7a7a7a", "tinte": "#5d7590"}
+    # tinte: un azul grisáceo apenas visible, para que los grises no se vean muertos
+    return {"claro": False, "fondo": "#1f1f1f", "texto": "#f2f2f2", "sub": "#9a9a9a", "boton": "#2e2e2e", "acento": "#c9c9c9", "tinte": "#9fb4cc"}
+
+
+def tinte_de(img, claro: bool = False) -> str | None:
+    """El color con más vida de la portada, suavizado para que acompañe sin gritar. None si la portada es gris."""
+    votos = Counter()
+    for r, g, b in img.convert("RGB").resize((24, 24)).getdata():
+        h, l, sat = colorsys.rgb_to_hls(r / 255, g / 255, b / 255)
+        if sat > 0.25 and 0.15 < l < 0.9:
+            votos[round(h * 24) % 24] += sat
+    if not votos or sum(votos.values()) < 8:  # unos pocos píxeles de color no hacen una portada de color
+        return None
+    r, g, b = colorsys.hls_to_rgb(votos.most_common(1)[0][0] / 24, 0.42 if claro else 0.68, 0.42)
+    return "#%02x%02x%02x" % (round(r * 255), round(g * 255), round(b * 255))
+
+
+def mezcla(a: str, b: str, k: float) -> str:
+    """El color a con un k de b (para teñir apenas un fondo)."""
+    ca, cb = (tuple(int(c[i:i + 2], 16) for i in (1, 3, 5)) for c in (a, b))
+    return "#%02x%02x%02x" % tuple(round(x + (y - x) * k) for x, y in zip(ca, cb))
 
 
 def pantalla_ocupada() -> bool:
@@ -148,7 +170,7 @@ class Isla:
         clave = (m.get("titulo"), m.get("artista"), bool(m.get("portada")))
         if clave == self.portada_clave:
             return
-        self.portada_clave, self.portada_chica, self.portada_grande = clave, None, None
+        self.portada_clave, self.portada_chica, self.portada_grande, self.tinte = clave, None, None, None
         if not m.get("portada"):
             return
         try:
@@ -159,6 +181,7 @@ class Isla:
         img = img.crop(((img.width - lado) // 2, (img.height - lado) // 2, (img.width + lado) // 2, (img.height + lado) // 2))
         self.portada_chica = self._redonda(img, round(22 * self.e), round(5 * self.e))
         self.portada_grande = self._redonda(img, round(64 * self.e), round(8 * self.e))
+        self.tinte = tinte_de(img, self.p["claro"])  # la isla se tiñe apenas con el color de cada canción
 
     def _redonda(self, img, n, radio):
         escala = 3  # se dibuja grande y se reduce: el borde queda suave
@@ -188,6 +211,9 @@ class Isla:
                 self.musica(accion)
                 return
         self.alternar()
+
+    def color(self) -> str:
+        return getattr(self, "tinte", None) or self.p["tinte"]
 
     def hwnd(self) -> int:
         return user32.GetParent(self.v.winfo_id())
@@ -283,14 +309,14 @@ class Isla:
             self._orbe(x + 11 * e, cy, ahora)
         else:
             icono = {"aviso": "aviso", "agenda": "agenda", "musica": "musica"}[tipo]
-            c.create_text(x + 11 * e, cy, text=ICONO[icono], font=self.f_icono, fill=p["acento"] if tipo != "aviso" else p["texto"])
+            c.create_text(x + 11 * e, cy, text=ICONO[icono], font=self.f_icono, fill=p["tinte"] if tipo != "aviso" else p["texto"])
         x += 32 * e
         espacio = w - x - 14 * e - (28 * e if tipo in ("musica", "jarvis") else 0)
         c.create_text(x, cy, text=self._cortar(self.vista["texto"], self.f_texto, espacio), font=self.f_texto, fill=p["texto"], anchor="w")
         if tipo == "musica":
             self._barras(w - 14 * e - 16 * e, cy, (self.datos.get("musica") or {}).get("sonando"), ahora)
         elif tipo == "jarvis":
-            self._barras(w - 14 * e - 16 * e, cy, True, ahora, p["texto"])
+            self._barras(w - 14 * e - 16 * e, cy, True, ahora, p["tinte"])
 
     def dibujar_grande(self, w: int, h: int, ahora: float):
         c, p, e = self.c, self.p, self.e
@@ -313,7 +339,7 @@ class Isla:
             for i, (accion, icono) in enumerate((("anterior", "anterior"), ("pausa", "pausa" if m["sonando"] else "reproducir"),
                                                 ("siguiente", "siguiente"))):
                 bx = tx + 14 * e + i * 40 * e
-                c.create_oval(bx - 15 * e, y - 15 * e, bx + 15 * e, y + 15 * e, fill=p["boton"] if accion == "pausa" else p["fondo"],
+                c.create_oval(bx - 15 * e, y - 15 * e, bx + 15 * e, y + 15 * e, fill=mezcla(p["boton"], self.color(), 0.22) if accion == "pausa" else p["fondo"],
                               outline="", tags=(accion,))
                 c.create_text(bx, y, text=ICONO[icono], font=self.f_boton, fill=p["texto"], tags=(accion,))
             if m["sonando"]:
@@ -328,7 +354,7 @@ class Isla:
             c.create_text(18 * e, 46 * e, text=self._cortar(cuerpo, self.f_sub, w - 36 * e), font=self.f_sub, fill=p["sub"], anchor="w")
         elif linea:
             c.create_line(14 * e, y_extra, w - 14 * e, y_extra, fill=p["boton"])
-            c.create_text(18 * e, y_extra + 12 * e, text=ICONO["agenda"], font=self.f_icono, fill=p["acento"])
+            c.create_text(18 * e, y_extra + 12 * e, text=ICONO["agenda"], font=self.f_icono, fill=p["tinte"])
             c.create_text(36 * e, y_extra + 12 * e, text=self._cortar(linea, self.f_sub, w - 54 * e), font=self.f_sub, fill=p["sub"], anchor="w")
 
     def _barras(self, x, cy, vivas, ahora, tinte=None):
@@ -337,7 +363,7 @@ class Isla:
         for i in range(3):
             alto = (4 + 9 * abs(math.sin(ahora * (5 + i * 1.7) + i * 1.3))) * e if vivas else 4 * e
             bx = x + i * 6 * e
-            self.c.create_rectangle(bx, cy - alto / 2, bx + 3 * e, cy + alto / 2, fill=tinte or self.p["acento"], outline="",
+            self.c.create_rectangle(bx, cy - alto / 2, bx + 3 * e, cy + alto / 2, fill=tinte or self.color(), outline="",
                                     tags=("barra", f"barra{i}"))
         self._barras_en = (x, cy, vivas)
 
@@ -355,7 +381,7 @@ class Isla:
         e = self.e
         r = (7 + 1.5 * math.sin(ahora * 4)) * e
         self.c.create_oval(cx - r - 3 * e, cy - r - 3 * e, cx + r + 3 * e, cy + r + 3 * e, outline=self.p["boton"], width=2 * e)
-        self.c.create_oval(cx - r, cy - r, cx + r, cy + r, fill=self.p["acento"], outline="")
+        self.c.create_oval(cx - r, cy - r, cx + r, cy + r, fill=self.p["tinte"], outline="")
 
     @staticmethod
     def _cortar(texto: str, fuente, ancho: float) -> str:
