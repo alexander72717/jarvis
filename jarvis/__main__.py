@@ -22,7 +22,21 @@ def ya_corre() -> bool:
     return ctypes.windll.kernel32.GetLastError() == 183  # ERROR_ALREADY_EXISTS
 
 
+def cargar_runtime_de_windows():
+    """winrt trae su propio MSVCP140 viejo (14.29); si se carga antes que el de Windows, las librerías compiladas con
+    uno nuevo (onnxruntime de Piper, numpy) tumban el núcleo al arrancar (0xc0000005 en MSVCP140.dll). El de System32 primero."""
+    if not config.ES_WINDOWS:
+        return
+    import ctypes
+
+    try:
+        ctypes.WinDLL(os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "msvcp140.dll"))
+    except OSError:
+        pass  # sin el runtime de Visual C++ instalado queda el de winrt, como antes
+
+
 def main():
+    cargar_runtime_de_windows()
     if ya_corre():
         return
     archivo = logging.FileHandler(config.DATOS / "jarvis.log", encoding="utf-8")

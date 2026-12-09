@@ -8,6 +8,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import time
 import tkinter as tk
 import urllib.request
@@ -57,6 +58,16 @@ def arrancar_nucleo():
         time.sleep(1)
         if nucleo_vivo():
             return
+
+
+def cuidar_nucleo():
+    """Si el núcleo se cae, la isla y la conversación se quedan esperando: lo vuelve a arrancar (el mutex evita dos)."""
+    while True:
+        time.sleep(15)
+        if not nucleo_vivo():
+            time.sleep(3)  # un reinicio a propósito tarda unos segundos: no pisarlo
+            if not nucleo_vivo():
+                arrancar_nucleo()
 
 
 def area_trabajo() -> tuple[int, int, int, int]:
@@ -109,6 +120,7 @@ class Lateral:
         _, arriba, _, abajo = area_trabajo()
         self.conv = Conversacion(self.raiz, URL, self.mostrar, self.esconder, abajo - arriba - DEBAJO_ISLA - 16)
         self.raiz.after(400, self.vigilar)
+        threading.Thread(target=cuidar_nucleo, daemon=True).start()
 
     def menu(self, e):
         m = tk.Menu(self.raiz, tearoff=0, bd=0, font=("Segoe UI", 10))
