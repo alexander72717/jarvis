@@ -1,7 +1,8 @@
 """La isla de JARVIS: lo único de JARVIS que se ve en el PC. Una cápsula gris arriba al centro de la pantalla, con el
 aspecto de Windows 11 (esquinas y sombra del sistema, tu tema claro u oscuro). Muestra lo que vale la pena ver de un
 vistazo: lo que suena, lo próximo de tu día, los avisos y cuando JARVIS te escucha; sin nada de eso, queda en reposo
-como una cápsula pequeña. Al pasar el ratón crece con más detalle y controles; un clic despliega la conversación.
+como una cápsula pequeña. Si el ratón solo pasa por encima, se vuelve casi transparente y los clics llegan a lo que hay debajo; si se queda
+quieto encima medio segundo, crece con más detalle y controles, y un clic despliega la conversación.
 
 Se aparta en juegos o presentaciones a pantalla completa.
 La abre scripts/jarvis_lateral.pyw (mismo proceso). Los datos salen de /api/isla.
@@ -25,6 +26,8 @@ from PIL import Image, ImageDraw, ImageTk
 
 user32, dwmapi, shell32 = ctypes.windll.user32, ctypes.windll.dwmapi, ctypes.windll.shell32
 user32.GetParent.restype = wintypes.HWND
+GWL_EXSTYLE, WS_EX_LAYERED, WS_EX_TRANSPARENT = -20, 0x80000, 0x20
+QUIETO = 0.5  # segundos con el ratón quieto encima para que la isla se pueda usar
 DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND = 20, 33, 2
 ICONO = {"anterior": "", "siguiente": "", "reproducir": "", "pausa": "",
          "aviso": "", "agenda": "", "musica": ""}  # Segoe Fluent Icons (Windows 11) / MDL2 Assets
@@ -127,8 +130,8 @@ class Isla:
         iconos = next((f for f in ("Segoe Fluent Icons", "Segoe MDL2 Assets") if f in familias), texto)
         self.f_icono = tkfont.Font(family=iconos, size=-round(14 * self.e))
         self.f_boton = tkfont.Font(family=iconos, size=-round(16 * self.e))
-        self.v.bind("<Enter>", lambda e: self.expandir(True))
-        self.v.bind("<Leave>", lambda e: self.v.after(250, self.quizas_contraer))
+        self.apartada, self.alfa, self._raton, self._quieto_desde = False, 1.0, None, 0.0
+        self.v.after(500, self.vigilar_raton)
         self.c.bind("<Button-1>", self.clic)
         self.c.bind("<Button-3>", menu)
         self._sistema = False
@@ -192,16 +195,35 @@ class Isla:
         return ImageTk.PhotoImage(fondo)
 
     # ---------- comportamiento ----------
-    def expandir(self, si: bool):
-        if self.expandida != si and self.vista:
-            self.expandida = si
-
-    def quizas_contraer(self):
+    def vigilar_raton(self):
+        """Que no estorbe: si el ratón solo pasa por encima, la isla se vuelve casi transparente y deja pasar los clics a
+        lo que hay debajo; si se queda quieto encima un momento, vuelve, crece y se puede usar."""
         x, y = self.v.winfo_pointerxy()
-        dentro = self.v.winfo_rootx() <= x < self.v.winfo_rootx() + self.v.winfo_width() and \
-            self.v.winfo_rooty() <= y < self.v.winfo_rooty() + self.v.winfo_height()
+        m = round(6 * self.e)
+        dentro = not self.oculta and self.v.winfo_rootx() - m <= x < self.v.winfo_rootx() + self.v.winfo_width() + m \
+            and self.v.winfo_rooty() - m <= y < self.v.winfo_rooty() + self.v.winfo_height() + m
+        ahora = time.time()
+        if self._raton is None or abs(x - self._raton[0]) + abs(y - self._raton[1]) > 3 * self.e:
+            self._raton, self._quieto_desde = (x, y), ahora
         if not dentro:
-            self.expandida = False
+            self.expandida = apartar = False
+        elif self.expandida:
+            apartar = False
+        else:
+            boton = any(user32.GetAsyncKeyState(b) & 0x8000 for b in (1, 2))  # haciendo clic o arrastrando debajo
+            self.expandida = not boton and ahora - self._quieto_desde >= QUIETO and bool(self.vista)
+            apartar = not self.expandida
+        if apartar != self.apartada:
+            self.apartada = apartar
+            hwnd = self.hwnd()
+            estilo = user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
+            estilo = (estilo | WS_EX_LAYERED | WS_EX_TRANSPARENT) if apartar else (estilo & ~WS_EX_TRANSPARENT)
+            user32.SetWindowLongW(hwnd, GWL_EXSTYLE, estilo)
+        meta = 0.12 if self.apartada else 1.0
+        if self.alfa != meta:
+            self.alfa = meta if abs(meta - self.alfa) < 0.05 else self.alfa + (meta - self.alfa) * 0.4
+            self.v.attributes("-alpha", self.alfa)
+        self.v.after(30, self.vigilar_raton)
 
     def clic(self, e):
         tocado = self.c.find_withtag("current")

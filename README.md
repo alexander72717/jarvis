@@ -210,8 +210,9 @@ Corren sin nadie presente: lo que pediría confirmación se deniega, y una tarea
 
 En el PC, JARVIS es solo una isla gris arriba al centro de la pantalla, con el aspecto de Windows 11. Muestra lo que vale
 la pena ver de un vistazo: la canción que suena con su portada (y se tiñe apenas con su color), un aviso, cuando JARVIS
-habla o escucha, o lo que viene en menos de una hora; sin nada de eso queda en reposo como una cápsula pequeña. Al pasar
-el ratón crece con los controles de música y lo próximo de tu día. Un clic (o la tecla rombo) despliega debajo la
+habla o escucha, o lo que viene en menos de una hora; sin nada de eso queda en reposo como una cápsula pequeña. Para no
+estorbar, si el ratón solo pasa por encima se vuelve casi transparente y los clics llegan a lo que hay debajo; si lo dejas
+quieto encima medio segundo, crece con los controles de música y lo próximo de tu día. Un clic (o la tecla rombo) despliega debajo la
 conversación: una ventana propia de JARVIS, sin navegador, que se guarda sola cuando sigues con otra cosa. Clic derecho:
 dejarla abierta, conectar el celular o salir. Se aparta en juegos o presentaciones a pantalla completa. Toda la interfaz
 va en grises con toques de color sutiles. Lo dibujan `scripts/jarvis_lateral.pyw`, `scripts/jarvis_isla.py` y
