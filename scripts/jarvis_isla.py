@@ -15,6 +15,7 @@ import json
 import math
 import threading
 import time
+import traceback
 import tkinter as tk
 import tkinter.font as tkfont
 import urllib.request
@@ -196,6 +197,13 @@ class Isla:
 
     # ---------- comportamiento ----------
     def vigilar_raton(self):
+        try:
+            self._vigilar_raton()
+        except Exception:
+            traceback.print_exc()
+        self.v.after(30, self.vigilar_raton)
+
+    def _vigilar_raton(self):
         """Que no estorbe: si el ratón solo pasa por encima, la isla se vuelve casi transparente y deja pasar los clics a
         lo que hay debajo; si se queda quieto encima un momento, vuelve, crece y se puede usar."""
         x, y = self.v.winfo_pointerxy()
@@ -223,7 +231,6 @@ class Isla:
         if self.alfa != meta:
             self.alfa = meta if abs(meta - self.alfa) < 0.05 else self.alfa + (meta - self.alfa) * 0.4
             self.v.attributes("-alpha", self.alfa)
-        self.v.after(30, self.vigilar_raton)
 
     def clic(self, e):
         tocado = self.c.find_withtag("current")
@@ -267,7 +274,16 @@ class Isla:
         return None
 
     def latir(self):
-        """Cada fotograma: decide qué mostrar, se anima hacia su tamaño y se dibuja."""
+        """Cada fotograma: decide qué mostrar, se anima hacia su tamaño y se dibuja. Un error (datos raros mientras el
+        núcleo arranca, una portada rota) se anota y la isla sigue: si no, se quedaba escondida para siempre."""
+        try:
+            demora = self._latir()
+        except Exception:
+            traceback.print_exc()
+            demora = 1000
+        self.v.after(demora, self.latir)
+
+    def _latir(self) -> int:
         ahora = time.time()
         self.vista = None if pantalla_ocupada() else contenido(self.datos, ahora)
         if not self.vista:
@@ -275,8 +291,7 @@ class Isla:
             if not self.oculta:
                 self.v.withdraw()
                 self.oculta, self.w, self.h = True, 0.0, 0.0
-            self.v.after(400, self.latir)
-            return
+            return 400
         self.portadas()
         meta_w, meta_h = self.tamano()
         if self.oculta:
@@ -302,7 +317,7 @@ class Isla:
             self._encima = ahora
         quieto = (w, h) == (round(meta_w), round(meta_h))
         animado = self.vista["tipo"] in ("jarvis",) or (self.vista["tipo"] == "musica" and (self.datos.get("musica") or {}).get("sonando"))
-        self.v.after(16 if not quieto else (90 if animado else 300), self.latir)
+        return 16 if not quieto else (90 if animado else 300)
 
     # ---------- dibujo ----------
     def dibujar(self, w: int, h: int, ahora: float):

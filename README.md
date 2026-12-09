@@ -198,7 +198,7 @@ Ideas del fork Maicol, adaptadas al cerebro en el servidor y sin sus permisos fl
 
 ## Para usarlo de verdad cada día
 
-JARVIS arranca solo con Windows: `scripts/instalar_inicio.ps1` lo deja en la pestaña del borde, sin ventanas (con `-Quitar` se deshace). La primera vez que te sientas al PC por la mañana, el panel sale y te cuenta lo del día, una sola vez y nunca en modo juego o enfoque.
+JARVIS arranca solo con Windows: `scripts/instalar_inicio.ps1` deja la isla arriba al centro (y arranca el núcleo si no está), sin ventanas (con `-Quitar` se deshace). La primera vez que te sientas al PC por la mañana, el panel sale y te cuenta lo del día, una sola vez y nunca en modo juego o enfoque.
 
 ## Tareas programadas y resumen de la mañana
 
