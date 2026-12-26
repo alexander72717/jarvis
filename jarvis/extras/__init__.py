@@ -6,7 +6,8 @@ Un módulo de esta carpeta se carga solo y puede traer:
 - `PAGINA = {"titulo", "ruta", "icono", "que"}`: su sitio en la página «Todo lo que sabe hacer» (/mas);
 - `async def tarea(j)`: un vigilante de fondo. `j` es Jarvis (abajo);
 - `def instruccion()`: texto que se suma a lo que sabe la IA en cada turno («» si no toca);
-- `def a_mano()`: herramientas que la IA debe tener a mano ahora aunque no se nombren.
+- `def a_mano()`: herramientas que la IA debe tener a mano ahora aunque no se nombren;
+- `def exige(texto)`: la herramienta con la que hay que responder esto («» si ninguna). Si la IA contesta de memoria, se le devuelve.
 Si uno falla al cargar, se anota en el registro y los demás siguen.
 """
 import importlib
@@ -47,6 +48,10 @@ def cargar():
 
 def instruccion() -> str:
     return "".join(m.instruccion() for m in MODULOS if hasattr(m, "instruccion"))
+
+
+def exige(texto: str) -> str:
+    return next((h for m in MODULOS if hasattr(m, "exige") and (h := m.exige(texto))), "")
 
 
 def a_mano() -> set:

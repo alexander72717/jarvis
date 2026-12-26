@@ -376,6 +376,14 @@ class Agente:
                 mensajes[0] = {"role": "system", "content": await self.sistema(canal, texto) + guia}
                 await emit({"type": "reset"})
                 continue
+            exigida = "" if fin["llamadas"] or insistido or nivel == "local" else extras.exige(texto)
+            if exigida and exigida not in en_vuelta and re.search(r"\d", fin["texto"]):
+                insistido = True
+                mensajes += [{"role": "assistant", "content": fin["texto"]}, {"role": "user", "content":
+                    f"[Aviso automático, no lo menciones: eso lo sacaste de memoria y puede estar mal. Llama ahora a {exigida} con los datos que dije "
+                    "(lo demás, con valores normales) y responde con lo que dé.]"}]
+                await emit({"type": "reset"})
+                continue
             if (not fin["llamadas"] and not en_vuelta and not insistido and ORDEN_MEMORIA.search(texto)
                     and not fin["texto"].rstrip().endswith("?")):
                 insistido = True

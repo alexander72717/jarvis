@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#131313">
+<title>JARVIS · Taller</title>
+<link rel="icon" href="/static/jarvis.png">
+<link rel="stylesheet" href="/static/pagina.css">
+<style>
+.campos { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; align-items: end; }
+label { display: block; color: var(--tenue); font-size: 13px; }
+label span { display: block; margin: 0 4px 4px; }
+.con { position: relative; } .con input { padding-right: 52px; } .con i { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); font-style: normal; color: var(--tenue); pointer-events: none; }
+.resultado { font-size: 24px; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+#aviso { color: var(--aviso); }
+.boton.si { background: var(--acento); }
+</style>
+</head>
+<body><main>
+<div class="fila"><h1 class="crece">Taller</h1><a class="boton" id="inventario" href="/inventario">📦 Inventario</a></div>
+<label><span>Qué quieres calcular</span><select id="cual"></select></label>
+<form class="tarjeta" id="forma" style="margin-top:12px"><div class="campos" id="campos"></div></form>
+<div class="tarjeta" aria-live="polite"><div class="resultado" id="resultado"></div><div id="detalles" class="tenue"></div><p id="aviso" hidden style="margin-left:0"></p></div>
+<p class="tenue">Escribe los valores como en un plano: 4k7, 100n, 1/4in, 20mA. Un número solo toma la unidad de la derecha.</p>
+</main>
+<script>
+"use strict";
+const $ = (s) => document.querySelector(s);
+const crea = (tag, clase, texto) => { const e = document.createElement(tag); if (clase) e.className = clase; if (texto != null) e.textContent = texto; return e; };
+if (new URLSearchParams(location.search).has("incrustado")) $("#inventario").href += "?incrustado=1";
+let lista = [], turno = 0, espera;
+async function calcular() {
+  const mio = ++turno, datos = Object.fromEntries(new FormData($("#forma")));
+  let r, d;
+  try { r = await fetch(`/api/taller/${$("#cual").value}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(datos) }); d = await r.json(); }
+  catch { d = { error: "Sin conexión con JARVIS." }; }
+  if (mio !== turno) return;  // ya escribió otra cosa
+  $("#resultado").textContent = d.resultado || "—";
+  $("#detalles").replaceChildren(...(d.detalles || [d.error]).map((t) => crea("p", "", t)));
+  $("#aviso").hidden = !d.aviso; $("#aviso").textContent = d.aviso || "";
+}
+function elegir() {
+  const c = lista.find((x) => x.clave === $("#cual").value);
+  history.replaceState(null, "", "#" + c.clave);
+  $("#campos").replaceChildren(...c.campos.map((f) => {
+    const l = crea("label"), caja = crea("div", "con"); l.append(crea("span", "", f.etiqueta + (f.opcional && !f.ejemplo ? " (opcional)" : "")), caja);
+    const e = crea(f.opciones.length ? "select" : "input"); e.name = f.nombre;
+    if (f.opciones.length) e.append(...f.opciones.map((o) => new Option(o[0].toUpperCase() + o.slice(1), o)));
+    else { e.value = f.ejemplo; e.autocomplete = "off"; e.spellcheck = false; e.maxLength = 80; e.onfocus = () => e.select(); if (f.unidad) caja.append(crea("i", "", f.unidad)); if (f.texto) l.style.gridColumn = "1 / -1"; }
+    caja.prepend(e); return l;
+  }));
+  calcular();
+}
+$("#forma").oninput = () => { clearTimeout(espera); espera = setTimeout(calcular, 150); };
+$("#forma").onsubmit = (e) => { e.preventDefault(); calcular(); };
+$("#cual").onchange = elegir;
+const ruta = () => { const k = location.hash.slice(1); if (lista.some((c) => c.clave === k)) $("#cual").value = k; elegir(); };
+fetch("/api/taller").then((r) => r.json()).then((d) => {
+  lista = d;
+  for (const g of [...new Set(d.map((c) => c.grupo))]) { const o = crea("optgroup"); o.label = g; o.append(...d.filter((c) => c.grupo === g).map((c) => new Option(c.titulo, c.clave))); $("#cual").append(o); }
+  ruta(); window.addEventListener("hashchange", ruta);
+}).catch(() => { $("#detalles").textContent = "Sin conexión con JARVIS."; });
+</script></body></html>
