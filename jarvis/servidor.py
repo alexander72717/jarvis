@@ -1128,7 +1128,7 @@ async def ws_control(ws: WebSocket):
     await ws.accept()
     # nadie controla el PC a escondidas: las pantallas del PC lo dicen
     await difundir({"type": "control_aviso", "activo": True, "texto": "Un dispositivo emparejado tomó el control del PC."})
-    pedido = asyncio.Event()
+    pedido, tocado, apretado = asyncio.Event(), asyncio.Event(), False
     calidad = {"calidad": 55, "nitidez": "normal"}
 
     async def enviar_cuadros():
@@ -1138,16 +1138,24 @@ async def ws_control(ws: WebSocket):
         while True:
             await pedido.wait()
             pedido.clear()
-            for _ in range(10):  # si la pantalla no cambió, espera un poco antes de volver a mirar
-                r = await _control({"t": "cuadro", "previa": ultimo, **calidad})
+            espera = 0.05
+            while True:  # el celular no vuelve a pedir hasta recibir uno: hay que seguir mirando hasta que algo cambie
+                tocado.clear()
+                try:
+                    r = await _control({"t": "cuadro", "previa": ultimo, **calidad})
+                except Exception as e:  # noqa: BLE001 - Windows no deja capturar (bloqueo, permiso de administrador): se reintenta
+                    log.debug("control remoto, sin captura: %s", e)
+                    r = {"igual": True}
                 if not r.get("igual"):
                     break
-                await asyncio.sleep(0.15)
+                try:
+                    await asyncio.wait_for(tocado.wait(), espera)  # un gesto la despierta al instante
+                    espera = 0.05
+                except asyncio.TimeoutError:
+                    espera = min(0.4, espera + 0.05)
             if r.get("error"):
                 await ws.close(code=4401)
                 return
-            if r.get("igual"):
-                continue
             ultimo = r["huella"]
             await ws.send_text(json.dumps({"t": "cursor", "x": r["x"], "y": r["y"]}))  # con zoom, la vista sigue al cursor
             await ws.send_bytes(base64.b64decode(r["jpg"]))
@@ -1160,13 +1168,25 @@ async def ws_control(ws: WebSocket):
                 calidad.update(calidad=int(m.get("calidad", calidad["calidad"])), nitidez="hd" if m.get("nitidez") == "hd" else "normal")
                 pedido.set()
             else:
-                r = await _control(m)
+                apretado = apretado or m.get("t") == "bajar"
+                try:
+                    r = await _control(m)
+                    if m.get("t") == "subir":
+                        apretado = False
+                except Exception as e:  # noqa: BLE001 - un gesto que falla no corta el control
+                    r = {"error": f"{m.get('t')}: {e}"}
+                tocado.set()
                 if r.get("error"):
                     log.warning("control remoto: %s", r["error"])
     except (WebSocketDisconnect, RuntimeError, ValueError):
         pass
     finally:
         tarea.cancel()
+        if apretado:  # se cayó a mitad de un arrastre: el botón del ratón no se queda hundido en el PC
+            try:
+                await _control({"t": "subir"})
+            except Exception as e:  # noqa: BLE001
+                log.warning("control remoto, no pude soltar el ratón: %s", e)
         await difundir({"type": "control_aviso", "activo": False, "texto": "Control remoto terminado."})
 
 

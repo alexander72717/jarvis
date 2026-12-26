@@ -1362,9 +1362,15 @@ function abrirControl() {
   if (!ES_REMOTO) { aviso("CONTROL REMOTO", "Esto se usa desde el celular: pídeselo a JARVIS desde allá."); return; }
   if (RC.ws) return;
   $("#control-remoto").classList.remove("oculto");
+  RC.zoom = 1; RC.intentos = 0;
+  screen.orientation?.lock?.("any").catch(() => {});  // al girar el celular, el PC se ve grande
   pintarControl(); mostrarAyudaControl();
   // la pantalla del celular no se apaga mientras manejas el PC
   navigator.wakeLock?.request("screen").then((w) => { RC.despierto = w; }).catch(() => {});
+  conectarControl();
+}
+
+function conectarControl() {
   const ws = RC.ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws/control");
   ws.binaryType = "blob";
   const pedir = () => {
@@ -1372,20 +1378,29 @@ function abrirControl() {
     const ahorro = navigator.connection?.saveData;
     ws.send(JSON.stringify({ t: "cuadro", calidad: ahorro ? 35 : RC.hd ? 70 : 55, nitidez: RC.hd && !ahorro ? "hd" : "normal" }));
   };
-  ws.onopen = pedir;
+  ws.onopen = RC.pedir = pedir;
   ws.onmessage = (e) => {
     if (typeof e.data === "string") {
       const m = JSON.parse(e.data);
       if (m.t === "cursor" && !RC.pend[0] && !RC.pend[1]) RC.cursor = [m.x, m.y];
       return;
     }
+    RC.intentos = 0;
     const anterior = RC.url;
     RC.url = URL.createObjectURL(e.data);
     const img = $("#control-imagen");
     img.onload = () => { if (anterior) URL.revokeObjectURL(anterior); ajustarControl(); pedir(); };  // el siguiente, recién mostrado este
     img.src = RC.url;
   };
-  ws.onclose = () => { if (RC.ws === ws) { RC.ws = null; soltarDespierto(); $("#control-remoto").classList.add("oculto"); aviso("CONTROL REMOTO", "Desconectado del PC"); } };
+  ws.onclose = (e) => {
+    if (RC.ws !== ws) return;  // lo cerró el usuario
+    if (e.code !== 4401 && RC.intentos++ < 6) {  // se cayó la red un momento: vuelve solo
+      burbujaControl("Reconectando con el PC…", 2500);
+      setTimeout(() => { if (RC.ws === ws) conectarControl(); }, 1000);
+      return;
+    }
+    cerrarControl(); aviso("CONTROL REMOTO", e.code === 4401 ? "El control remoto está apagado en el PC." : "Desconectado del PC");
+  };
 }
 
 function cerrarControl() {
@@ -1395,6 +1410,7 @@ function cerrarControl() {
   $("#control-remoto").classList.add("oculto");
   alternarEscribir(false);
   if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+  screen.orientation?.unlock?.();
 }
 function soltarDespierto() { RC.despierto?.release?.().catch(() => {}); RC.despierto = null; }
 
@@ -1423,14 +1439,15 @@ function ajustarControl() {
   img.style.height = Math.floor(img.naturalHeight * k) + "px";
   const z = RC.zoom;
   if (z <= 1.02) { RC.zoom = 1; img.style.transform = "none"; return; }
+  const ve = [zona.clientWidth / (img.offsetWidth * z), zona.clientHeight / (img.offsetHeight * z)];  // qué parte de la pantalla del PC cabe
   if (RC.touchpad) {  // en touchpad la vista acompaña al cursor: nunca se sale del cuadro
-    const m = 0.36 / z;
     for (const i of [0, 1]) {
+      const m = 0.36 * Math.min(1, ve[i]);
       if (RC.cursor[i] < RC.foco[i] - m) RC.foco[i] = RC.cursor[i] + m;
       if (RC.cursor[i] > RC.foco[i] + m) RC.foco[i] = RC.cursor[i] - m;
     }
   }
-  RC.foco = RC.foco.map((f) => limitar(f, 0.5 / z, 1 - 0.5 / z));
+  RC.foco = RC.foco.map((f, i) => (ve[i] >= 1 ? 0.5 : limitar(f, ve[i] / 2, 1 - ve[i] / 2)));
   const [fx, fy] = RC.foco;
   img.style.transform = `translate(${img.offsetWidth * (0.5 - fx * z)}px, ${img.offsetHeight * (0.5 - fy * z)}px) scale(${z})`;
 }
@@ -1547,6 +1564,7 @@ function clicTouchpad(boton = "izquierdo", donde) {
     RC.dedos.delete(e.pointerId);
     const g = RC.gesto; if (!g) return;
     if (g.tipo === "dos") {
+      if (e.type === "pointercancel") g.movido = true;  // cancelado por el celular: no era un clic derecho
       // toque rápido con dos dedos (sin moverlos) = clic derecho
       if (!RC.dedos.size) {
         if (!g.movido && Date.now() - g.t < 350) {
@@ -1559,6 +1577,7 @@ function clicTouchpad(boton = "izquierdo", donde) {
     }
     if (RC.dedos.size) return;
     clearTimeout(g.largo); RC.gesto = null;
+    if (e.type === "pointercancel" && g.tipo === "toque") return;  // el celular se quedó con el gesto: no era un clic
     if (RC.touchpad) {
       if (g.tipo === "arrastre") { vaciarMovimiento(); mandarControl({ t: "subir" }); }
       else if (g.tipo === "toque") { clicTouchpad(); RC.ultimoToque = Date.now(); }
@@ -1583,7 +1602,7 @@ function clicTouchpad(boton = "izquierdo", donde) {
     if (c === "cerrar") cerrarControl();
     else if (c === "teclado") alternarEscribir();
     else if (c === "modo") { RC.touchpad = !RC.touchpad; guardar("touchpad", RC.touchpad); pintarControl(); mostrarAyudaControl(); ajustarControl(); }
-    else if (c === "hd") { RC.hd = !RC.hd; guardar("controlHd", RC.hd); pintarControl(); aviso("CONTROL REMOTO", RC.hd ? "Más nitidez (gasta más datos)" : "Calidad normal"); }
+    else if (c === "hd") { RC.hd = !RC.hd; guardar("controlHd", RC.hd); pintarControl(); RC.pedir?.(); aviso("CONTROL REMOTO", RC.hd ? "Más nitidez (gasta más datos)" : "Calidad normal"); }
     else if (c === "completa") pantallaCompleta();
     else if (c === "ayuda") mostrarAyudaControl();
     else if (c === "derecho") { RC.derecho = !RC.derecho; b.classList.toggle("activo", RC.derecho); if (RC.touchpad) { RC.derecho = false; clicTouchpad("derecho"); } }
