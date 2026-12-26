@@ -231,6 +231,31 @@ dejarla abierta, ver lo guardado, instalar la app del celular o salir. Se aparta
 va en grises con toques de color sutiles. Lo dibujan `scripts/jarvis_lateral.pyw`, `scripts/jarvis_isla.py` y
 `scripts/jarvis_conversacion.py`.
 
+## Estudio, taller y día a día
+
+Todo está en **clic derecho en la isla → Todo lo que sabe hacer** (o `/mas` en el celular). Cada función es un archivo de `jarvis/extras/`.
+
+| Para | Qué hace | Dile |
+|---|---|---|
+| **Manos libres** | Atiende a su nombre. Lo decide el PC, nada sale a internet hasta que lo llamas. Viene apagado: clic derecho en la isla (los modelos, con `scripts\descargar_oido.ps1`; el de la palabra es solo para uso no comercial) | «Oye Jarvis…» |
+| **Tiempos** | Temporizadores, pomodoro y cronómetro en la isla | «Pon 25 minutos de física» |
+| **Apuntes** | Lee tus PDF, Word y fotos, y responde citando archivo y página | «Según mis apuntes, ¿qué es…?» |
+| **Repaso** | Tarjetas con repetición espaciada (FSRS), quices e idiomas con audio | «Hazme tarjetas de…», «¿qué repaso hoy?» |
+| **Podcast** | Tus apuntes contados por dos voces | «Hazme un podcast de…» |
+| **Tutor** | Te guía con preguntas en vez de darte la respuesta | «Ayúdame a entender…» |
+| **Clases** | Graba solo cuando se lo pides, transcribe, resume y saca tareas; el audio se borra después | «Graba la clase de…» |
+| **Tu día** | En qué se fue el tiempo en el PC (solo nombres de programas, en este PC, se pausa en `/tiempo`) | «¿En qué se me fue el día?» |
+| **Orden** | Propone cómo ordenar Descargas y se puede deshacer | «Ordena mis descargas» |
+| **Bitácora** | Arma el informe de un proyecto con sus fotos y cambios | «Arma la bitácora de…» |
+| **Exposición** | Cronómetro, notas y control de diapositivas desde el celular | «Modo exposición» |
+| **Taller** | Resistencias, pistas de PCB, baterías, engranajes, CNC… con la fórmula, sin que la IA improvise | «¿Qué ancho de pista para 3 A?» |
+| **Inventario** | Qué componentes tienes, dónde y qué falta | «Guardé 10 M3x10 en el cajón 2» |
+| **Cohete** | Horas buenas para lanzar según el viento, y revisión del CSV de un vuelo | «¿A qué hora puedo lanzar mañana?» |
+| **Placas** | Monitor serial que explica por qué falla un ESP32 y en qué línea del programa (solo lee) | «Vigila la placa» |
+| **Avisos** | Cualquier programa puede avisarte: `python scripts\avisar.py "Terminó"` | |
+
+**Soltar archivos:** arrastra uno o varios sobre la isla y quédate quieto medio segundo. JARVIS te ofrece resumirlos, hacer tarjetas, unirlos en un PDF, mandarlos al celular…
+
 ## Mejora nocturna
 
 Cada noche a las 11 (o al encender el PC, si estaba apagado) JARVIS junta lo que le falló en el día: errores del registro, herramientas que fallaron y las veces que lo corregiste («eso no es», «no funcionó»). Si hay algo, Claude Code lo arregla en una copia aparte (rama `mejora/AAAA-MM-DD`); lo que parezca una llave se tapa antes de enviárselo. Por la mañana el saludo te cuenta qué arregló. Nada se ejecuta ni se aplica hasta que dices «aplica las mejoras»: entonces corre todas las pruebas sin tu `.env` y, si pasan, lo mezcla, lo sube al servidor (necesita `SERVIDOR_USUARIO` en el `.env`) y reinicia. También puedes pedir «revisa ya cómo funcionaste hoy» o «descarta los arreglos». Usa el cupo de tu cuenta de Claude.
