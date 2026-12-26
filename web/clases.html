@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#131313">
+<title>JARVIS · Clases</title>
+<link rel="icon" href="/static/jarvis.png">
+<link rel="stylesheet" href="/static/pagina.css">
+<style>
+.clase { display: block; width: 100%; text-align: left; margin-bottom: 8px; padding: 14px 16px; border-radius: 16px; }
+.clase b { display: block; font-weight: 600; overflow-wrap: anywhere; }
+.reloj { font-size: 40px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.vivo::before { content: "●"; color: #e0655c; margin-right: 8px; }
+.nivel { height: 6px; margin: 10px 0 14px; border-radius: 6px; background: var(--alta); overflow: hidden; }
+.nivel i { display: block; width: 100%; height: 100%; border-radius: 6px; background: var(--acento); transform: scaleX(0); transform-origin: left; transition: transform .1s; }
+ul { margin: 6px 0; padding-left: 22px; } li { margin: 6px 0; overflow-wrap: anywhere; }
+.tarea { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.tarea span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+details p { white-space: pre-wrap; }
+</style>
+</head>
+<body><main>
+<section id="inicio">
+  <h1>Clases</h1>
+  <div class="tarjeta" id="grabar">
+    <p class="tenue" style="margin-top:0">Graba con este dispositivo. Pídele permiso a tu profe, y deja la pantalla encendida.</p>
+    <div class="fila"><input class="crece" id="materia" maxlength="60" placeholder="Materia" aria-label="Materia"><button class="si" id="empezar">Grabar</button></div>
+  </div>
+  <div class="tarjeta" id="grabando" hidden>
+    <small class="vivo" id="que"></small><div class="reloj" id="reloj">0:00</div>
+    <div class="nivel" aria-hidden="true"><i id="nivel"></i></div>
+    <div class="fila"><button class="si" id="terminar">Terminar</button><small id="subida"></small></div>
+  </div>
+  <p id="error" class="tenue" role="alert"></p>
+  <div id="lista"></div><p class="vacio" id="vacio" hidden>Aún no hay clases. Al terminar una quedan aquí su resumen, las tareas y tarjetas para repasar.</p>
+</section>
+<section id="una" hidden></section>
+</main>
+<script>
+"use strict";
+const $ = (s) => document.querySelector(s);
+const crea = (tag, clase, texto) => { const e = document.createElement(tag); if (clase) e.className = clase; if (texto != null) e.textContent = texto; return e; };
+const sufijo = new URLSearchParams(location.search).has("incrustado") ? "?incrustado=1" : "";
+const TROZO = 120000, ESTADOS = { grabando: "Grabando…", procesando: "Sacando los apuntes…", pendiente: "Pendiente: lo reintento solo", vacia: "No se oyó a nadie", lista: "" };
+const pedir = async (ruta, datos) => {
+  const r = await fetch(ruta, datos === undefined ? {} : datos instanceof FormData ? { method: "POST", body: datos } : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(datos) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(d.error || "No se pudo."), { estado: r.status });
+  return d;
+};
+const fecha = (ts) => new Date(ts * 1000).toLocaleDateString("es", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+const reloj = (s) => `${Math.floor(s / 3600) ? Math.floor(s / 3600) + ":" : ""}${String(Math.floor(s / 60) % 60).padStart(s >= 3600 ? 2 : 1, "0")}:${String(Math.floor(s) % 60).padStart(2, "0")}`;
+const error = (e) => { $("#error").textContent = e ? e.message || String(e) : ""; };
+
+// ---------- grabar aquí: trozos de 2 minutos que se van subiendo; si se cae la red, esperan y se reintentan ----------
+let g = null;
+async function empezar() {
+  error();
+  if (!navigator.mediaDevices || !window.MediaRecorder) return error("Este navegador no deja grabar. En el celular, abre JARVIS por su dirección segura (https).");
+  let flujo;
+  try { flujo = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: false, noiseSuppression: true, autoGainControl: true } }); }
+  catch { return error("No tengo permiso para usar el micrófono."); }
+  try {
+    const c = await pedir("/api/clases", { materia: $("#materia").value });
+    g = { id: c.id, flujo, n: 0, cola: [], inicio: Date.now(), viva: true };
+  } catch (e) { flujo.getTracks().forEach((t) => t.stop()); return error(e); }
+  $("#que").textContent = $("#materia").value || "Clase"; $("#grabar").hidden = true; $("#grabando").hidden = false; $("#terminar").disabled = false;
+  const ctx = new (window.AudioContext || window.webkitAudioContext)(), oido = ctx.createAnalyser(), datos = new Uint8Array(512);
+  oido.fftSize = 512; ctx.createMediaStreamSource(flujo).connect(oido); g.ctx = ctx;
+  g.pinta = setInterval(() => {
+    oido.getByteTimeDomainData(datos);
+    $("#nivel").style.transform = `scaleX(${Math.min(1, Math.max(...datos.map((x) => Math.abs(x - 128))) / 60)})`;
+    $("#reloj").textContent = reloj((Date.now() - g.inicio) / 1000);
+    $("#subida").textContent = g.cola.length > 1 ? `Sin conexión: ${g.cola.length} trozos esperando` : "";
+  }, 150);
+  despierta(); trozo(); subir();
+}
+async function despierta() { try { if (g) g.luz = await navigator.wakeLock.request("screen"); } catch { /* sin eso igual graba mientras la pantalla siga encendida */ } }
+document.addEventListener("visibilitychange", () => { if (!document.hidden) despierta(); });
+window.addEventListener("beforeunload", (e) => { if (g) e.preventDefault(); });
+function trozo() {
+  const tipo = ["audio/webm;codecs=opus", "audio/mp4"].find((t) => MediaRecorder.isTypeSupported(t)), n = g.n++, grab = new MediaRecorder(g.flujo, { mimeType: tipo, audioBitsPerSecond: 32000 });
+  grab.ondataavailable = (e) => { if (e.data.size) g.cola.push({ n, blob: e.data }); };
+  grab.onstop = () => { if (g.viva) trozo(); else g.cerrado(); };
+  g.grab = grab; grab.start(); g.corte = setTimeout(() => grab.stop(), TROZO);
+}
+async function subir() {
+  const esta = g;
+  while (esta.viva || esta.cola.length) {
+    const t = esta.cola[0];
+    if (!t) { await new Promise((r) => setTimeout(r, 400)); continue; }
+    const f = new FormData(); f.append("audio", t.blob, `trozo.${t.blob.type.includes("mp4") ? "mp4" : "webm"}`);
+    try { await pedir(`/api/clases/${esta.id}/audio/${t.n}`, f); esta.cola.shift(); }
+    catch (e) { if (e.estado) { esta.cola.shift(); error(e); } else await new Promise((r) => setTimeout(r, 3000)); }
+  }
+  esta.subido = true;
+}
+async function terminar() {
+  $("#terminar").disabled = true; $("#subida").textContent = "Subiendo lo último…";
+  const esta = g, cerrado = new Promise((r) => { esta.cerrado = r; });
+  esta.viva = false; clearTimeout(esta.corte); clearInterval(esta.pinta); esta.grab.stop(); await cerrado;
+  esta.flujo.getTracks().forEach((t) => t.stop()); esta.ctx.close(); if (esta.luz) esta.luz.release();
+  while (!esta.subido) await new Promise((r) => setTimeout(r, 300));
+  for (;;) { try { await pedir(`/api/clases/${esta.id}/terminar`, {}); break; } catch (e) { if (e.estado) { error(e); break; } await new Promise((r) => setTimeout(r, 3000)); } }
+  g = null; $("#grabando").hidden = true; $("#grabar").hidden = false; $("#subida").textContent = ""; cargar();
+}
+$("#empezar").onclick = async () => { $("#empezar").disabled = true; await empezar(); $("#empezar").disabled = false; };
+$("#terminar").onclick = terminar;
+
+// ---------- lista y detalle ----------
+async function cargar() {
+  let clases;
+  try { clases = await pedir("/api/clases"); } catch (e) { return error(e.estado ? e : "Sin conexión con JARVIS."); }
+  clases = clases.filter((c) => !(g && c.id === g.id));
+  $("#vacio").hidden = clases.length > 0;
+  $("#lista").replaceChildren(...clases.map((c) => {
+    const b = crea("button", "clase"); b.append(crea("b", "", (c.apuntes && c.apuntes.titulo) || c.materia || "Clase"), crea("small", "", [c.materia, fecha(c.inicio), ESTADOS[c.estado]].filter(Boolean).join(" · ")));
+    b.onclick = () => { location.hash = c.id; }; return b;
+  }));
+}
+async function detalle(id) {
+  let c;
+  try { c = await pedir(`/api/clases/${id}`); } catch (e) { location.hash = ""; return error(e); }
+  const s = $("#una"), a = c.apuntes, arriba = crea("div", "fila"), atras = crea("button", "", "‹"), aviso = crea("p", "tenue"); aviso.setAttribute("role", "status");
+  atras.setAttribute("aria-label", "Volver"); atras.onclick = () => { location.hash = ""; };
+  arriba.append(atras, crea("h1", "crece", (a && a.titulo) || c.materia || "Clase")); s.replaceChildren(arriba, crea("p", "tenue", [c.materia, fecha(c.inicio), c.fin ? reloj(c.fin - c.inicio) : "", ESTADOS[c.estado]].filter(Boolean).join(" · ")));
+  const haz = (texto, clase, fn) => { const b = crea("button", clase, texto); b.onclick = async () => { b.disabled = true; aviso.textContent = ""; try { await fn(b); } catch (e) { aviso.textContent = e.message; b.disabled = false; } }; return b; };
+  if (a) {
+    s.append(crea("p", "", a.resumen));
+    if (a.tareas.length) {
+      s.append(crea("h2", "", "Tareas"));
+      a.tareas.forEach((t, i) => {
+        const f = crea("div", "tarjeta tarea"); f.append(crea("span", "", t.texto + (t.fecha ? ` · ${new Date(t.fecha + "T12:00").toLocaleDateString("es", { weekday: "long", day: "numeric", month: "long" })}` : "")));
+        const b = haz(t.agendada ? "Anotada ✓" : "Al calendario", "", async (el) => { await pedir(`/api/clases/${id}/agendar`, { tarea: i }); el.textContent = "Anotada ✓"; }); b.disabled = t.agendada; f.append(b); s.append(f);
+      });
+    }
+    const lista = (titulo, cosas) => { if (cosas.length) { const u = crea("ul"); u.append(...cosas.map((p) => crea("li", "", p))); s.append(crea("h2", "", titulo), u); } };
+    lista("Lo importante", a.puntos); lista("Para repasar", a.preguntas);
+  }
+  const f = crea("div", "fila"); f.style.margin = "18px 0 8px";
+  if (a) f.append(haz("Hacer tarjetas", "si", async (b) => { b.textContent = "Haciendo tarjetas…"; try { const r = await pedir(`/api/clases/${id}/tarjetas`, {}); b.textContent = `${r.nuevas} tarjetas listas`; const v = crea("a", "boton", "Repasar"); v.href = "/repaso" + sufijo; b.after(v); } catch (e) { b.textContent = "Hacer tarjetas"; throw e; } }));
+  let seguro = false;
+  f.append(haz("Borrar", "", async (b) => { if (!seguro) { seguro = true; b.textContent = "¿Borrarla del todo?"; b.disabled = false; return; } await pedir(`/api/clases/${id}/borrar`, {}); location.hash = ""; }));
+  s.append(f, aviso);
+  if (c.transcripcion) { const d = crea("details", "tarjeta"); d.append(crea("summary", "", "Transcripción"), crea("p", "", c.transcripcion)); s.append(d); }
+}
+function ruta() { const id = location.hash.slice(1); $("#inicio").hidden = !!id; $("#una").hidden = !id; error(); if (id) detalle(id); else cargar(); }
+window.addEventListener("hashchange", ruta); ruta();
+setInterval(() => { if (!location.hash && !document.hidden) cargar(); }, 5000);
+</script></body></html>

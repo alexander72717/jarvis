@@ -25,6 +25,7 @@ class Jarvis:
     completar: object  # async (mensajes, nivel="rapido", vision=False) -> texto de una IA
     avisar: object     # async (texto, forzar=False): lo dice en las pantallas y, si no estás, en el celular
     difundir: object   # async (evento): a todas las pantallas
+    transcribir: object = None  # async (audio, nombre, pista) -> texto
 
 
 JARVIS: Jarvis | None = None  # lo pone el servidor al arrancar; antes de eso (pruebas) es None

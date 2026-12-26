@@ -346,7 +346,7 @@ async def vida(app):
     tareas.append(asyncio.create_task(tecla.escuchar(tecla_pulsada)))
     tareas.append(asyncio.create_task(musica.observador()))
     tareas.append(asyncio.create_task(ENLACE.mantener(router, memoria)))
-    extras.JARVIS = extras.Jarvis(memoria, completar_rapido, avisar_pantallas, difundir)
+    extras.JARVIS = extras.Jarvis(memoria, completar_rapido, avisar_pantallas, difundir, router.transcribir)
     tareas += [asyncio.create_task(_cuidar(m)) for m in extras.MODULOS if hasattr(m, "tarea")]
     from . import claude_code
 
