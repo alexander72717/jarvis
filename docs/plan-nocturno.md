@@ -48,3 +48,6 @@ hardware ni mueve archivos sin que se pida; los puertos seriales no se abren sol
 
 **Descartado:** grabar la pantalla todo el tiempo (privacidad), gestos con la cámara (muy pesado y se equivoca), servidores MCP y habilidades de
 mercados (código ajeno), instalar Khoj u otro asistente entero (duplica lo que hay).
+
+## Estado (26/12, 00:00)
+Integradas y probadas las 22 ideas; JARVIS reiniciado y las 13 páginas responden. Falta: revisión de todo el cambio con agentes (al recargarse el cupo), auditoría de privacidad, push y limpieza (árboles de trabajo `noche/*`).
