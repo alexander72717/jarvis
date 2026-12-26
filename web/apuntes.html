@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#131313">
+<title>JARVIS · Mis apuntes</title>
+<link rel="icon" href="/static/jarvis.png">
+<link rel="stylesheet" href="/static/pagina.css">
+<style>
+#subir input, #subir button { background: var(--alta); }
+#subir .fila { flex-wrap: nowrap; }
+#texto { white-space: pre-wrap; overflow-wrap: anywhere; }
+summary { min-height: 40px; padding: 9px 4px; cursor: pointer; color: var(--acento); overflow-wrap: anywhere; }
+.trozo { margin: 0 4px 8px; padding-left: 12px; border-left: 2px solid var(--linea); color: var(--tenue); font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.doc { padding: 8px 8px 8px 16px; }
+.doc b { font-weight: 500; overflow-wrap: anywhere; }
+.doc button { min-width: 40px; background: none; color: var(--tenue); }
+#materia { width: auto; max-width: 45%; }
+</style>
+</head>
+<body><main>
+<div class="fila"><h1 class="crece">Mis apuntes</h1><a class="boton" data-ir="/repaso">🧠 Repaso</a><a class="boton" data-ir="/podcasts">🎧 Podcasts</a></div>
+<p class="tenue">Responde solo con lo que dicen tus documentos, y te dice en qué página.</p>
+
+<form id="preguntar">
+  <textarea id="pregunta" rows="2" maxlength="1000" placeholder="¿Qué quieres saber?" aria-label="Tu pregunta" required></textarea>
+  <div class="fila" style="margin-top:8px"><select id="materia" aria-label="Buscar en"><option value="">Todas las materias</option></select>
+    <button class="si crece" id="enviar">Preguntar</button></div>
+</form>
+<section class="tarjeta" id="respuesta" aria-live="polite" style="margin-top:12px" hidden><div id="texto"></div><div id="fuentes"></div></section>
+
+<h2>Agregar un documento</h2>
+<form id="subir" class="tarjeta">
+  <input type="file" id="archivo" aria-label="Documento" accept=".pdf,.docx,.txt,.md,.png,.jpg,.jpeg,.webp,.bmp" required>
+  <div class="fila" style="margin-top:8px"><input class="crece" id="nueva" list="materias" maxlength="60" placeholder="Materia (opcional)" aria-label="Materia"><datalist id="materias"></datalist>
+    <button id="botonSubir">Agregar</button></div>
+  <p class="tenue" id="estado" role="status">PDF, Word, texto o una foto de tus notas.</p>
+</form>
+
+<div id="documentos"><p class="vacio">Cargando…</p></div>
+</main>
+<script>
+"use strict";
+const $ = (s) => document.querySelector(s);
+const SUFIJO = new URLSearchParams(location.search).has("incrustado") ? "?incrustado=1" : "";
+for (const a of document.querySelectorAll("[data-ir]")) a.href = a.dataset.ir + SUFIJO;
+
+function crear(etiqueta, clase, texto) {
+  const e = document.createElement(etiqueta);
+  if (clase) e.className = clase;
+  if (texto !== undefined) e.textContent = texto;
+  return e;
+}
+
+async function pedir(ruta, opciones) {  // siempre un objeto; con «error» si algo falló
+  try {
+    const r = await fetch("/api/apuntes" + ruta, opciones);
+    const d = await r.json();
+    return r.ok ? d : { error: d.error || "Algo falló." };
+  } catch { return { error: "Sin conexión con JARVIS." }; }
+}
+const mandar = (ruta, datos) => pedir(ruta, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(datos) });
+
+async function cargar() {
+  const docs = await pedir(""), caja = $("#documentos");
+  if (docs.error) return caja.replaceChildren(crear("p", "vacio", docs.error));
+  const materias = [...new Set(docs.map((d) => d.materia).filter(Boolean))], elegida = $("#materia").value;
+  $("#materia").replaceChildren(new Option("Todas las materias", ""), ...materias.map((m) => new Option(m, m)));
+  $("#materia").value = materias.includes(elegida) ? elegida : "";
+  $("#materias").replaceChildren(...materias.map((m) => new Option(m)));
+  if (!docs.length) return caja.replaceChildren(crear("p", "vacio", "Todavía no hay documentos. Sube uno aquí o dile a JARVIS «agrega el PDF de biología a mis apuntes»."));
+  caja.replaceChildren(...[...materias, ""].flatMap((m) => {
+    const suyos = docs.filter((d) => d.materia === m);
+    return suyos.length ? [crear("h2", "", m || "Sin materia"), ...suyos.map(fila)] : [];
+  }));
+}
+
+function fila(d) {
+  const f = crear("div", "tarjeta doc fila"), nombre = crear("div", "crece"), quitar = crear("button", "", "✕");
+  nombre.append(crear("b", "", d.nombre), crear("br"), crear("small", "", `${d.paginas} ${d.paginas === 1 ? "página" : "páginas"}${d.existe ? "" : " · el archivo ya no está, pero recuerdo lo que decía"}`));
+  quitar.title = "Quitar de mis apuntes"; quitar.setAttribute("aria-label", "Quitar " + d.nombre);
+  quitar.onclick = () => {  // el segundo toque confirma
+    if (quitar.dataset.seguro) return mandar("/quitar", { id: d.id }).then(cargar);
+    quitar.dataset.seguro = 1; quitar.textContent = "¿Quitar? El archivo no se borra";
+    setTimeout(() => { delete quitar.dataset.seguro; quitar.textContent = "✕"; }, 4000);
+  };
+  f.append(nombre, quitar);
+  return f;
+}
+
+$("#preguntar").onsubmit = async (e) => {
+  e.preventDefault();
+  const pregunta = $("#pregunta").value.trim();
+  if (!pregunta) return;
+  $("#enviar").disabled = true; $("#respuesta").hidden = false; $("#texto").textContent = "Buscando en tus apuntes…"; $("#fuentes").replaceChildren();
+  const r = await mandar("/preguntar", { pregunta, materia: $("#materia").value });
+  $("#enviar").disabled = false;
+  $("#texto").textContent = r.error || r.respuesta;
+  $("#fuentes").replaceChildren(...(r.fuentes || []).map((f) => {
+    const d = crear("details");
+    d.append(crear("summary", "", `${f.archivo}, p. ${f.pagina}`), crear("div", "trozo", f.texto));
+    return d;
+  }));
+};
+$("#pregunta").onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("#preguntar").requestSubmit(); } };
+
+$("#subir").onsubmit = async (e) => {
+  e.preventDefault();
+  const datos = new FormData(), archivo = $("#archivo").files[0];
+  if (!archivo) return;
+  datos.append("archivo", archivo); datos.append("materia", $("#nueva").value.trim());
+  $("#botonSubir").disabled = true; $("#estado").textContent = `Leyendo «${archivo.name}»… si es escaneado puede tardar.`;
+  const r = await pedir("/subir", { method: "POST", body: datos });
+  $("#botonSubir").disabled = false;
+  $("#estado").textContent = r.error || (r.estado === "igual" ? "Ese ya estaba." : `Listo: «${r.nombre}» ya está en tus apuntes.`);
+  if (!r.error) { $("#archivo").value = ""; cargar(); }
+};
+cargar();
+</script>
+</body></html>

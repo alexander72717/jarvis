@@ -4,7 +4,9 @@ Un módulo de esta carpeta se carga solo y puede traer:
 - herramientas (@herramienta con «palabras»: cuándo se le ofrecen a la IA);
 - `rutas`: un APIRouter con sus páginas y su API (quedan detrás del mismo control de acceso que las demás);
 - `PAGINA = {"titulo", "ruta", "icono", "que"}`: su sitio en la página «Todo lo que sabe hacer» (/mas);
-- `async def tarea(j)`: un vigilante de fondo. `j` es Jarvis (abajo).
+- `async def tarea(j)`: un vigilante de fondo. `j` es Jarvis (abajo);
+- `def instruccion()`: texto que se suma a lo que sabe la IA en cada turno («» si no toca);
+- `def a_mano()`: herramientas que la IA debe tener a mano ahora aunque no se nombren.
 Si uno falla al cargar, se anota en el registro y los demás siguen.
 """
 import importlib
@@ -40,6 +42,14 @@ def cargar():
             MODULOS.append(importlib.import_module(f"{__name__}.{m.name}"))
         except Exception:  # noqa: BLE001 - una función rota no puede dejar a JARVIS sin arrancar
             log.exception("no pude cargar «%s»", m.name)
+
+
+def instruccion() -> str:
+    return "".join(m.instruccion() for m in MODULOS if hasattr(m, "instruccion"))
+
+
+def a_mano() -> set:
+    return set().union(*(m.a_mano() for m in MODULOS if hasattr(m, "a_mano")))
 
 
 def paginas() -> list[dict]:

@@ -428,7 +428,8 @@ class Router:
                 # los «rápidos» ganan por latencia pero responden peor: en la charla solo si no queda otro
                 return (r.latencia or 2.5) * 10 + base * 0.2 + len(r.recientes) + (25 if r.rapido and nivel != "rapido" else 0)
             # equilibrio: reparte la carga para que ninguna cuota se agote antes de tiempo
-            return base + len(r.recientes) * 4 + r.fallos * 6 + random.random() * 2
+            lenta = min(30.0, max(0.0, r.latencia - 4) * 3)  # la que viene tardando en arrancar solo se usa si no hay otra
+            return base + len(r.recientes) * 4 + r.fallos * 6 + lenta + random.random() * 2
 
         return min(cands, key=puntaje)
 
@@ -541,7 +542,8 @@ class Router:
         pensando_avisado = False
         primer_token = None
         try:
-            espera_lectura = 45 if prov["id"] == "ollama" else 30  # en la nube, si calla 30 s responde antes otra; si la local no arranca en 45 s, se escala a una potente
+            # en la nube, si calla 15 s responde antes otra (con textos largos sí les cuesta arrancar); si la local no arranca en 45 s, se escala
+            espera_lectura = 45 if prov["id"] == "ollama" or sum(len(str(m.get("content") or "")) for m in mensajes) > 40000 else 15
             async with self.cliente.stream("POST", url, json=cuerpo, headers=cab, timeout=httpx.Timeout(240, connect=10, read=espera_lectura)) as resp:
                 if resp.status_code != 200:
                     cuerpo_err = (await resp.aread()).decode("utf-8", "replace")
@@ -644,6 +646,7 @@ class Router:
                             if a:
                                 acc["args"] += a if isinstance(a, str) else json.dumps(a)
         except httpx.TimeoutException as e:
+            r.latencia = max(r.latencia, espera_lectura)  # la próxima vez se prueban antes las que sí contestan
             raise ErrorProveedor("timeout", str(e)) from e
         except httpx.HTTPError as e:
             raise ErrorProveedor("red", str(e)) from e

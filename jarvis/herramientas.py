@@ -189,8 +189,9 @@ def relevantes(contexto: str, usadas: set | None = None) -> set:
         if any(_sin_tildes(p) in t for p in palabras):
             elegidas |= nombres
     elegidas |= {k for k, v in HERRAMIENTAS.items() if any(p in t for p in v.get("palabras", ()))}
-    from . import analisis
+    from . import analisis, extras
 
+    elegidas |= extras.a_mano()
     if analisis.activo():  # en pleno análisis sus respuestas no traen palabras clave: el tablero sigue a mano
         elegidas |= analisis.HERRAMIENTAS_TABLERO
     return elegidas

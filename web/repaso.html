@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#131313">
+<title>JARVIS · Repaso</title>
+<link rel="icon" href="/static/jarvis.png">
+<link rel="stylesheet" href="/static/pagina.css">
+<style>
+.tarjeta button:not(.si) { background: var(--alta); }
+button { min-width: 40px; }
+details.tarjeta { margin-top: 8px; }
+.mazo b { font-weight: 600; overflow-wrap: anywhere; }
+.mazo .fila { margin-top: 10px; }
+.cuantas { flex: none; min-width: 34px; padding: 3px 10px; border-radius: 20px; background: var(--alta); text-align: center; font-weight: 600; }
+.cuantas.tocan { background: var(--acento); color: #1c1c1c; }
+.carta { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; width: 100%; min-height: min(46vh, 380px); margin: 12px 0;
+  padding: 24px 18px; border-radius: 20px; background: var(--caja); text-align: center; cursor: pointer; }
+.carta .grande { font-size: 23px; line-height: 1.35; overflow-wrap: anywhere; }
+.carta.larga .grande { font-size: 17px; }
+.carta hr { width: 60%; margin: 0; border: 0; border-top: 1px solid var(--linea); }
+.carta .frase { color: var(--tenue); overflow-wrap: anywhere; }
+.notas { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.notas button { flex-direction: column; gap: 0; min-height: 58px; padding: 0 2px; font-weight: 600; font-size: 14px; }
+.notas small { font-weight: 400; font-size: 12px; }
+.n1 { color: var(--mal); } .n2 { color: var(--aviso); } .n3 { color: var(--bien); } .n4 { color: var(--acento); }
+.opcion { width: 100%; justify-content: flex-start; margin-bottom: 8px; padding: 12px 16px; text-align: left; overflow-wrap: anywhere; }
+.opcion:disabled { opacity: 1; }
+.opcion.bien { background: var(--bien); color: #1c1c1c; } .opcion.mal { background: var(--mal); color: #1c1c1c; }
+.cifras { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0; text-align: center; }
+.cifras b { display: block; font-size: 24px; }
+.cifras .tarjeta { margin: 0; padding: 14px 6px; }
+form .fila, form input, form textarea { margin-top: 8px; }
+form .fila input { margin-top: 0; }
+label.marca { display: flex; align-items: center; gap: 8px; min-height: 40px; }
+label.marca input, .carta input { width: 20px; height: 20px; accent-color: var(--acento); }
+input:not([type=checkbox]), select, textarea { background: var(--alta); }
+.item { padding: 10px 8px 10px 16px; }
+.item b { font-weight: 500; } .item b, .item small { overflow-wrap: anywhere; }
+summary { min-height: 40px; padding: 9px 4px; cursor: pointer; }
+</style>
+</head>
+<body><main id="vista" tabindex="-1" style="outline:none"><p class="vacio">Cargando…</p></main>
+<script>
+"use strict";
+const $ = (s) => document.querySelector(s), vista = $("#vista");
+const PARAMS = new URLSearchParams(location.search), SUFIJO = PARAMS.has("incrustado") ? "?incrustado=1" : "";
+let teclas = null, sonido = null, pintado = 0;
+
+function crear(etiqueta, clase, ...dentro) {
+  const e = document.createElement(etiqueta);
+  if (clase) e.className = clase;
+  e.append(...dentro.filter((x) => x !== null && x !== undefined && x !== ""));
+  return e;
+}
+function boton(texto, accion, clase = "", nombre = "") {
+  const b = crear("button", clase, texto);
+  b.type = "button"; b.onclick = accion;
+  if (nombre) { b.title = nombre; b.setAttribute("aria-label", nombre); }
+  return b;
+}
+function campo(nombre, texto, valor = "", etiqueta = "input") {
+  const i = crear(etiqueta);
+  i.name = nombre; i.placeholder = texto; i.value = valor; i.setAttribute("aria-label", texto);
+  return i;
+}
+function enlace(texto, ruta) { const a = crear("a", "boton", texto); a.href = ruta + SUFIJO; return a; }
+async function pedir(ruta, datos) {  // con «error» si algo falló
+  try {
+    const r = await fetch("/api/tarjetas" + ruta, datos && { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(datos) });
+    const d = await r.json();
+    return r.ok ? d : { error: typeof d.error === "string" ? d.error : "Algo falló." };
+  } catch { return { error: "Sin conexión con JARVIS." }; }
+}
+function mostrar(...dentro) { teclas = null; vista.replaceChildren(...dentro.filter(Boolean)); scrollTo(0, 0); vista.focus({ preventScroll: true }); }
+function ir(a) { if (location.hash.slice(1) === a) navegar(); else location.hash = a; }
+function cabecera(titulo, ...mas) { return crear("div", "fila", boton("‹", () => ir(""), "", "Volver a los mazos"), crear("h1", "crece", titulo), ...mas); }
+function aviso(texto) { return [cabecera("Repaso"), crear("p", "vacio", texto)]; }
+function pronunciar(t, frase) {
+  if (sonido) sonido.pause();
+  sonido = new Audio(`/api/tarjetas/audio/${t.id}${frase ? "?frase=true" : ""}`);
+  sonido.play().catch(() => {});
+}
+function confirmar(b, pregunta, accion) {  // el segundo toque confirma
+  const antes = b.textContent;
+  b.onclick = () => {
+    if (b.dataset.seguro) return accion();
+    b.dataset.seguro = 1; b.textContent = pregunta;
+    setTimeout(() => { delete b.dataset.seguro; b.textContent = antes; }, 4000);
+  };
+  return b;
+}
+const plural = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
+
+// ---------- inicio ----------
+async function inicio(vez) {
+  const d = await pedir("");
+  if (vez !== pintado) return;
+  if (d.error) return mostrar(...aviso(d.error));
+  const hoy = d.mazos.reduce((n, m) => n + m.hoy, 0);
+  const cifra = (n, texto) => crear("div", "tarjeta", crear("b", "", String(n)), crear("small", "", texto));
+  mostrar(
+    crear("div", "fila", crear("h1", "crece", "Repaso"), enlace("📚 Apuntes", "/apuntes"), enlace("🎧 Podcasts", "/podcasts")),
+    crear("div", "cifras", cifra(hoy, "para hoy"), cifra(d.racha, d.racha === 1 ? "día seguido" : "días seguidos"), cifra(d.hoy_repaso ? "✓" : "–", d.hoy_repaso ? "hoy ya repasaste" : "hoy sin repasar")),
+    hoy ? Object.assign(boton(`Repasar todo (${hoy})`, () => ir("repasar=todo"), "si"), { style: "width:100%" }) : null,
+    crear("h2", "", "Mazos"),
+    ...(d.mazos.length ? d.mazos.map(ficha) : [crear("p", "vacio", "Todavía no hay tarjetas. Créalas aquí abajo o dile a JARVIS «hazme 10 tarjetas de comida en ruso».")]),
+    crear("h2", "", "Tarjetas nuevas"), formularioIA(d), formularioMano(d.idiomas));
+}
+function ficha(m) {
+  const f = crear("section", "tarjeta mazo", crear("div", "fila", crear("div", "crece", crear("b", "", m.nombre), crear("br"),
+    crear("small", "", plural(m.total, "tarjeta", "tarjetas") + (m.acierto === null ? "" : ` · aciertas el ${m.acierto} %`))),
+    crear("span", "cuantas" + (m.hoy ? " tocan" : ""), String(m.hoy))));
+  const fila = crear("div", "fila", m.hoy ? boton("Repasar", () => ir("repasar=" + m.id), "crece si") : null,
+    m.total > 1 ? boton("Quiz", () => ir("quiz=" + m.id), "crece") : null, boton("Ver", () => ir("mazo=" + m.id), "crece"));
+  if (!m.hoy) f.querySelector(".cuantas").setAttribute("aria-label", "Ninguna para hoy");
+  f.append(fila);
+  return f;
+}
+function selector(idiomas) {
+  const s = crear("select", "crece");
+  s.name = "idioma"; s.setAttribute("aria-label", "Idioma que aprendes");
+  s.append(new Option("No es de idiomas", ""), ...Object.entries(idiomas).map(([c, n]) => new Option("Para aprender " + n, c)));
+  return s;
+}
+function formulario(titulo, abierto, campos, texto, alEnviar) {
+  const f = crear("form", "", ...campos), estado = crear("p", "tenue"), b = crear("button", "si", texto), caja = crear("details", "tarjeta", crear("summary", "", titulo), f);
+  estado.setAttribute("role", "status");
+  f.append(crear("div", "fila", b), estado);
+  caja.open = abierto;
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    b.disabled = true; estado.textContent = "Un momento…";
+    const d = Object.fromEntries(new FormData(f));
+    const mensaje = await alEnviar(d, f);
+    b.disabled = false; estado.textContent = mensaje || "";
+  };
+  return caja;
+}
+function formularioIA(d) {
+  const tema = campo("tema", "Tema: la célula, comida, verbos…"), texto = campo("texto", "O pega aquí el texto de donde salen", "", "textarea"), marca = crear("input"), n = campo("cantidad", "Cuántas", "10");
+  tema.maxLength = 200; texto.rows = 2; n.type = "number"; n.min = 1; n.max = 30; n.style.width = "90px"; marca.type = "checkbox"; marca.name = "de_apuntes";
+  return formulario("✨ Que las haga JARVIS", !d.mazos.length, [tema, texto, crear("div", "fila", selector(d.idiomas), n), crear("label", "marca", marca, "Solo con lo que dicen mis apuntes")], "Crear",
+    async (v) => {
+      const r = await pedir("/crear", { ...v, de_apuntes: Boolean(v.de_apuntes) });
+      if (r.error) return r.error;
+      if (!r.nuevas) return "Todas las que pensó ya las tenías.";
+      ir("mazo=" + r.mazo);
+    });
+}
+function formularioMano(idiomas) {
+  const mazo = campo("mazo", "Mazo (si no existe, se crea)");
+  mazo.maxLength = 60;
+  return formulario("✏️ Escribirla yo", false, [mazo, crear("div", "fila", selector(idiomas)), campo("frente", "Pregunta o palabra"), campo("dorso", "Respuesta o significado"), campo("pista", "Pista (opcional)")], "Guardar",
+    async (v, f) => {
+      const r = await pedir("", v);
+      if (r.error) return r.error;
+      for (const c of ["frente", "dorso", "pista"]) f.elements[c].value = "";
+      f.elements.frente.focus();
+      return "Guardada. Puedes escribir otra.";
+    });
+}
+
+// ---------- editar ----------
+function editor(t, listo, cancelar) {
+  const deIdioma = t.translit || t.frase, campos = [["frente", "Frente"], ["dorso", "Dorso"], ["pista", "Pista"], ...(deIdioma ? [["translit", "Cómo se lee"], ["frase", "Frase"], ["traduccion", "Traducción de la frase"]] : [])];
+  const f = crear("form", "tarjeta", ...campos.map(([c, n]) => { const i = campo(c, n, t[c], "textarea"); i.rows = t[c].length > 60 ? 3 : 1; return crear("label", "", crear("small", "", n), i); }));
+  const estado = crear("p", "tenue");
+  f.append(crear("div", "fila", crear("button", "si", "Guardar"), boton("Cancelar", cancelar),
+    confirmar(boton("Borrar"), "¿Borrar de verdad?", async () => { const r = await pedir(`/${t.id}/borrar`, {}); if (r.error) estado.textContent = r.error; else listo(null); })), estado);
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const r = await pedir("/" + t.id, Object.fromEntries(new FormData(f)));
+    if (r.error) estado.textContent = r.error; else listo(r);
+  };
+  return f;
+}
+async function verMazo(vez, id) {
+  const m = await pedir("/mazo/" + id);
+  if (vez !== pintado) return;
+  if (m.error) return mostrar(...aviso(m.error));
+  const fila = (t) => {
+    const f = crear("div", "tarjeta item fila"), dibujar = () => f.replaceChildren(
+      crear("div", "crece", crear("b", "", t.frente), t.translit ? crear("small", "", "  " + t.translit) : null, crear("br"), crear("small", "", t.dorso), t.fuente ? crear("small", "", " · " + t.fuente) : null),
+      ...(m.idioma ? [boton("🔊", () => pronunciar(t), "", "Pronunciar " + t.frente)] : []),
+      boton("✎", () => f.replaceChildren(editor(t, (n) => { if (n) { t = n; dibujar(); } else f.remove(); }, dibujar)), "", "Editar " + t.frente));
+    dibujar();
+    return f;
+  };
+  mostrar(cabecera(m.nombre),
+    crear("div", "fila", m.hoy ? boton(`Repasar (${m.hoy})`, () => ir("repasar=" + id), "si crece") : crear("p", "tenue crece", "Nada para hoy en este mazo."), m.total > 1 ? boton("Quiz", () => ir("quiz=" + id)) : null,
+      confirmar(boton("Borrar mazo"), "¿Borrar el mazo y sus tarjetas?", async () => { await pedir(`/mazo/${id}/borrar`, {}); ir(""); })),
+    formulario("✏️ Agregar una tarjeta", false, [campo("frente", "Frente"), campo("dorso", "Dorso"), campo("pista", "Pista (opcional)")], "Guardar",
+      async (v) => { const r = await pedir("", { ...v, mazo: m.id }); if (r.error) return r.error; navegar(); }),
+    ...(m.tarjetas.length ? m.tarjetas.map(fila) : [crear("p", "vacio", "Este mazo está vacío.")]));
+}
+
+// ---------- repasar ----------
+async function repasar(vez, mazo) {
+  const cola = await pedir("/repaso" + (mazo ? "?mazo=" + mazo : ""));
+  if (vez !== pintado) return;
+  if (cola.error) return mostrar(...aviso(cola.error));
+  if (!cola.length) return mostrar(...aviso("No te toca nada por ahora. Vuelve mañana."));
+  const total = new Set(cola.map((t) => t.id)).size, primera = new Map(), listas = new Set();  // primera: cómo le fue a la primera en cada una
+
+  function siguiente() {
+    if (vez !== pintado) return;
+    if (!cola.length) return fin();
+    const t = cola[0], larga = (t.frente + t.dorso).length > 160, carta = crear("div", "carta" + (larga ? " larga" : "")), pie = crear("div"), nota = crear("p", "tenue");
+    let volteada = false, mandando = false;
+    nota.setAttribute("role", "status");
+    const avance = crear("div", "barra", crear("i")), pista = t.pista ? boton("💡 Pista", (e) => { e.stopPropagation(); pista.replaceWith(crear("div", "frase", t.pista)); }) : null;
+    avance.firstChild.style.width = 100 * listas.size / total + "%";
+    const audio = (frase) => boton(frase ? "🔊 Frase" : "🔊", (e) => { e.stopPropagation(); pronunciar(t, frase); }, "", frase ? "Oír la frase" : "Oír la pronunciación");
+    carta.append(...[crear("div", "grande", t.frente), t.idioma ? audio(false) : null, pista].filter(Boolean));
+    function voltear() {
+      if (volteada) return;
+      volteada = true;
+      if (pista) pista.remove();
+      carta.style.cursor = "default";
+      carta.append(...[t.translit ? crear("div", "frase", t.translit) : null, crear("hr"), crear("div", "grande", t.dorso),
+        t.frase ? crear("div", "frase", t.frase, crear("br"), t.traduccion) : null, t.idioma && t.frase ? audio(true) : null, t.fuente ? crear("small", "", t.fuente) : null].filter(Boolean));
+      pie.replaceChildren(crear("div", "notas", ...["Otra vez", "Difícil", "Bien", "Fácil"].map((n, i) => { const b = boton("", () => calificar(i + 1), "n" + (i + 1)); b.append(n, crear("small", "tenue", t.plazos[i])); return b; })));
+    }
+    async function calificar(n) {
+      if (mandando || !volteada) return;
+      mandando = true;
+      const r = await pedir(`/${t.id}/nota`, { nota: n });
+      if (vez !== pintado) return;
+      if (r.error && !/ya no existe/.test(r.error)) { mandando = false; nota.textContent = r.error + " Tócalo otra vez."; return; }
+      if (!primera.has(t.id)) primera.set(t.id, { t, bien: n > 1 });
+      cola.shift();
+      if (r.otra_vez) cola.push(r.otra_vez); else listas.add(t.id);
+      siguiente();
+    }
+    carta.onclick = voltear;
+    pie.append(Object.assign(boton("Ver respuesta", voltear, "si"), { style: "width:100%;min-height:58px" }));
+    mostrar(crear("div", "fila", boton("✕", fin, "", "Terminar"), Object.assign(avance, { style: "flex:1" }), crear("small", "", `${listas.size} de ${total}`),
+      boton("✎", () => { teclas = null; carta.replaceWith(editor(t, (nueva) => { cola.shift(); if (nueva) cola.unshift(nueva); siguiente(); }, siguiente)); pie.remove(); }, "", "Editar o borrar esta tarjeta")), carta, pie, nota);
+    teclas = (e) => {
+      if (e.key === " " || (e.key === "Enter" && !volteada)) { e.preventDefault(); voltear(); }
+      else if (volteada && "1234".includes(e.key)) calificar(Number(e.key));
+    };
+  }
+  async function fin() {
+    if (!primera.size) return ir("");
+    const d = await pedir(""), bien = [...primera.values()].filter((p) => p.bien).length, falladas = [...primera.values()].filter((p) => !p.bien);
+    if (vez !== pintado) return;
+    const cifra = (n, texto) => crear("div", "tarjeta", crear("b", "", String(n)), crear("small", "", texto));
+    mostrar(cabecera(cola.length ? "Hasta aquí por ahora" : "¡Terminaste!"),
+      crear("div", "cifras", cifra(primera.size, primera.size === 1 ? "repasada" : "repasadas"), cifra(Math.round(100 * bien / primera.size) + " %", "a la primera"), cifra(d.error ? "–" : d.racha, "de racha")),
+      cola.length ? crear("p", "tenue", `Te quedan ${new Set(cola.map((t) => t.id)).size} para hoy.`) : null,
+      falladas.length ? crear("h2", "", "Las que más te costaron") : null,
+      ...falladas.map(({ t }) => crear("div", "tarjeta item", crear("b", "", t.frente), crear("br"), crear("small", "", t.dorso))),
+      boton("Volver a los mazos", () => ir(""), "si"));
+  }
+  siguiente();
+}
+
+// ---------- quiz ----------
+async function hacerQuiz(vez, mazo, cantidad) {
+  mostrar(cabecera("Quiz"), crear("p", "vacio", "Preparando las preguntas…"));
+  const preguntas = await pedir(`/quiz?mazo=${mazo}&cantidad=${cantidad}`);
+  if (vez !== pintado) return;
+  if (preguntas.error) return mostrar(...aviso(preguntas.error));
+  if (!preguntas.length) return mostrar(...aviso("Este mazo tiene muy pocas tarjetas para un quiz."));
+  let n = 0, puntos = 0;
+  const falladas = [];
+  function pregunta() {
+    if (n === preguntas.length) {
+      return mostrar(cabecera("Resultado"), crear("div", "carta", crear("div", "grande", `${puntos} de ${preguntas.length}`), crear("div", "frase", puntos === preguntas.length ? "Perfecto." : puntos >= preguntas.length / 2 ? "Vas bien." : "Un repaso y lo intentas otra vez.")),
+        falladas.length ? crear("h2", "", "Para repasar") : null,
+        ...falladas.map((p) => crear("div", "tarjeta item", crear("b", "", p.pregunta), crear("br"), crear("small", "", p.opciones[p.correcta]))),
+        crear("div", "fila", boton("Otro quiz", () => navegar(), "si crece"), boton("Volver a los mazos", () => ir(""), "crece")));
+    }
+    const p = preguntas[n], sigue = boton(n + 1 === preguntas.length ? "Ver resultado" : "Siguiente", () => { n++; pregunta(); }, "si"), dicho = crear("p", "tenue");
+    let respondida = false;
+    sigue.hidden = true; dicho.setAttribute("role", "status");
+    const opciones = p.opciones.map((o, i) => boton(`${i + 1}. ${o}`, () => responder(i), "opcion"));
+    function responder(i) {
+      if (respondida || !opciones[i]) return;
+      respondida = true;
+      if (i === p.correcta) puntos++; else { falladas.push(p); opciones[i].classList.add("mal"); }
+      opciones[p.correcta].classList.add("bien");
+      dicho.textContent = i === p.correcta ? "Correcto." : "No era esa: la correcta está en verde.";
+      for (const o of opciones) o.disabled = true;
+      sigue.hidden = false; sigue.focus();
+    }
+    const barra = crear("div", "barra", crear("i"));
+    barra.firstChild.style.width = 100 * n / preguntas.length + "%";
+    mostrar(crear("div", "fila", boton("✕", () => ir(""), "", "Salir del quiz"), Object.assign(barra, { style: "flex:1" }), crear("small", "", `${puntos} bien · ${n + 1} de ${preguntas.length}`)),
+      crear("div", "carta", crear("div", "grande", p.pregunta)), ...opciones, dicho, sigue);
+    vista.querySelector(".carta").style.cssText = "min-height:20vh;cursor:default";
+    teclas = (e) => { if ("1234".includes(e.key)) responder(Number(e.key) - 1); };
+  }
+  pregunta();
+}
+
+// ---------- dónde estamos: en el # para que el botón «atrás» del celular funcione ----------
+function navegar() {
+  const vez = ++pintado, [que, cual] = location.hash.slice(1).split("="), id = parseInt(cual, 10) || 0;
+  if (sonido) sonido.pause();
+  if (que === "repasar") repasar(vez, id);
+  else if (que === "mazo" && id) verMazo(vez, id);
+  else if (que === "quiz" && id) hacerQuiz(vez, id, parseInt(PARAMS.get("cantidad"), 10) || 10);
+  else inicio(vez);
+}
+addEventListener("hashchange", navegar);
+addEventListener("keydown", (e) => {
+  if (!teclas || e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.target.closest("input, textarea, select")) return;
+  if (e.key === " " && e.target.closest("button")) e.target.blur();
+  teclas(e);
+});
+const pedido = ["repasar", "mazo", "quiz"].find((p) => PARAMS.has(p));
+if (pedido && !location.hash) history.replaceState(null, "", "#" + pedido + "=" + encodeURIComponent(PARAMS.get(pedido)));
+navegar();
+</script>
+</body></html>

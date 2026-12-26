@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#131313">
+<title>JARVIS · Podcasts</title>
+<link rel="icon" href="/static/jarvis.png">
+<link rel="stylesheet" href="/static/pagina.css">
+<style>
+button { min-width: 40px; }
+main > .fila:first-child { margin-bottom: 8px; }
+.tarjeta button { background: var(--alta); }
+.ficha { width: 100%; justify-content: flex-start; margin-bottom: 8px; padding: 12px 16px; border-radius: 16px; text-align: left; }
+.ficha b { font-weight: 600; overflow-wrap: anywhere; }
+.ficha i { font-style: normal; font-size: 22px; }
+.reproductor { position: sticky; top: 0; z-index: 1; padding: 10px 0; background: var(--fondo); }
+audio { display: block; width: 100%; height: 48px; margin-bottom: 8px; }
+.reproductor .fila > * { flex: 1; }
+.linea { display: block; width: 100%; min-height: 40px; margin: 2px 0; padding: 8px 14px; border-left: 3px solid transparent; border-radius: 10px; background: none; color: var(--tenue); text-align: left; line-height: 1.5; overflow-wrap: anywhere; }
+.linea.pregunta { color: #8a97a5; }
+.linea.sonando { border-left-color: var(--acento); background: var(--caja); color: var(--texto); }
+</style>
+</head>
+<body><main id="vista"><p class="vacio">Cargando…</p></main>
+<script>
+"use strict";
+const vista = document.querySelector("#vista"), PARAMS = new URLSearchParams(location.search), SUFIJO = PARAMS.has("incrustado") ? "?incrustado=1" : "";
+let espera = null, vez = 0;
+
+function crear(etiqueta, clase, ...dentro) {
+  const e = document.createElement(etiqueta);
+  if (clase) e.className = clase;
+  e.append(...dentro.filter(Boolean));
+  return e;
+}
+function boton(texto, accion, clase = "", nombre = "") {
+  const b = crear("button", clase, texto);
+  b.type = "button"; b.onclick = accion;
+  if (nombre) { b.title = nombre; b.setAttribute("aria-label", nombre); }
+  return b;
+}
+function enlace(texto, ruta) { const a = crear("a", "boton", texto); a.href = ruta + SUFIJO; return a; }
+async function pedir(ruta, opciones) {
+  try {
+    const r = await fetch("/api/podcasts" + ruta, opciones), d = await r.json();
+    return r.ok ? d : { error: d.error || "Algo falló." };
+  } catch { return { error: "Sin conexión con JARVIS." }; }
+}
+const minutos = (s) => `${Math.floor(s / 60)}:${String(Math.round(s) % 60).padStart(2, "0")}`;
+function borrar(id, alFallar) {  // el segundo toque confirma
+  const b = boton("Borrar", async () => {
+    if (!b.dataset.seguro) {
+      b.dataset.seguro = 1; b.textContent = "¿Borrar?";
+      return setTimeout(() => { delete b.dataset.seguro; b.textContent = "Borrar"; }, 4000);
+    }
+    const r = await pedir(`/${id}/borrar`, { method: "POST" });
+    if (r.error) alFallar(r.error); else ir("");
+  });
+  return b;
+}
+function ir(id) { if (location.hash.slice(1) === id) navegar(); else location.hash = id; }
+
+async function lista(mia) {
+  const todos = await pedir("");
+  if (mia !== vez) return;
+  const cab = crear("div", "fila", crear("h1", "crece", "Podcasts"), enlace("📚 Apuntes", "/apuntes"), enlace("🧠 Repaso", "/repaso"));
+  if (todos.error) return vista.replaceChildren(cab, crear("p", "vacio", todos.error));
+  vista.replaceChildren(cab, ...(todos.length ? todos.map((p) => {
+    const fecha = new Date(p.creado * 1000).toLocaleDateString("es", { day: "numeric", month: "short" });
+    const nota = { listo: `${minutos(p.segundos || 0)} · ${fecha}`, haciendo: "Grabando… tarda un par de minutos", error: p.error }[p.estado];
+    if (p.estado === "listo") {
+      const f = boton("", () => ir(p.id), "ficha");
+      f.append(crear("i", "", "▶"), crear("span", "crece", crear("b", "", p.titulo), crear("br"), crear("small", "", nota)));
+      return f;
+    }
+    const texto = crear("small", "", nota);
+    return crear("div", "tarjeta fila", crear("div", "crece", crear("b", "", p.titulo), crear("br"), texto), p.estado === "error" ? borrar(p.id, (e) => { texto.textContent = e; }) : null);
+  }) : [crear("p", "vacio", "Todavía no hay ninguno. Dile a JARVIS «hazme un podcast de los agujeros negros» o «…de mis apuntes de historia».")]));
+  if (todos.some((p) => p.estado === "haciendo")) espera = setTimeout(() => lista(mia), 5000);
+}
+
+async function escuchar(mia, id) {
+  const p = await pedir("/" + encodeURIComponent(id));
+  if (mia !== vez) return;
+  if (p.error && !p.lineas) return vista.replaceChildren(boton("‹ Todos", () => ir("")), crear("p", "vacio", p.error));
+  if (p.estado !== "listo") return ir("");
+  const audio = crear("audio"), estado = crear("p", "tenue"), velocidad = crear("select");
+  audio.controls = true; audio.preload = "metadata"; audio.src = `/api/podcasts/${encodeURIComponent(p.id)}/audio`;
+  estado.setAttribute("role", "status");
+  velocidad.setAttribute("aria-label", "Velocidad");
+  velocidad.append(...[0.75, 1, 1.25, 1.5, 1.75, 2].map((v) => new Option(String(v).replace(".", ",") + "×", v)));
+  velocidad.value = localStorage.getItem("podcast_velocidad") || "1";
+  if (!velocidad.value) velocidad.value = "1";
+  const ritmo = () => { audio.playbackRate = audio.defaultPlaybackRate = Number(velocidad.value); posicion(); };
+  velocidad.onchange = () => { localStorage.setItem("podcast_velocidad", velocidad.value); ritmo(); };
+  const saltar = (s) => { audio.currentTime = Math.max(0, Math.min(p.segundos - 0.5, audio.currentTime + s)); };
+
+  let t = 0, actual = -1;
+  const inicios = p.lineas.map((l) => { const i = t; t += l.segundos; return i; });
+  const lineas = p.lineas.map((l, i) => boton(l.texto, () => { audio.currentTime = inicios[i] + 0.02; audio.play().catch(() => {}); }, "linea " + l.quien));
+  function resaltar() {
+    let i = inicios.findIndex((s) => s > audio.currentTime) - 1;
+    if (i === -2) i = lineas.length - 1;
+    if (i === actual) return;
+    if (lineas[actual]) { lineas[actual].classList.remove("sonando"); lineas[actual].removeAttribute("aria-current"); }
+    actual = i;
+    lineas[i].classList.add("sonando"); lineas[i].setAttribute("aria-current", "true");
+    if (!audio.paused && !document.hidden) lineas[i].scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  }
+  audio.ontimeupdate = resaltar;
+  audio.onerror = () => { estado.textContent = "No pude abrir el audio."; };
+
+  // controles en la pantalla bloqueada del celular
+  function posicion() {
+    if (navigator.mediaSession && audio.duration > 0 && isFinite(audio.duration)) {
+      try { navigator.mediaSession.setPositionState({ duration: audio.duration, playbackRate: audio.playbackRate, position: Math.min(audio.currentTime, audio.duration) }); } catch { /* algunos navegadores no lo traen */ }
+    }
+  }
+  audio.onloadedmetadata = ritmo; audio.onseeked = posicion;
+  audio.onplay = () => {
+    if (!navigator.mediaSession) return;
+    navigator.mediaSession.metadata = new MediaMetadata({ title: p.titulo, artist: "JARVIS", album: "Podcasts", artwork: [{ src: "/static/icono-512.png", sizes: "512x512", type: "image/png" }] });
+    const acciones = { play: () => audio.play(), pause: () => audio.pause(), seekbackward: () => saltar(-15), seekforward: () => saltar(15), seekto: (d) => { audio.currentTime = d.seekTime; } };
+    for (const [a, f] of Object.entries(acciones)) try { navigator.mediaSession.setActionHandler(a, f); } catch { /* no soportada */ }
+    posicion();
+  };
+  vista.replaceChildren(crear("div", "fila", boton("‹", () => ir(""), "", "Todos los podcasts"), crear("h1", "crece", p.titulo), borrar(p.id, (e) => { estado.textContent = e; })),
+    crear("div", "reproductor", audio, crear("div", "fila", boton("−15 s", () => saltar(-15), "", "Atrás 15 segundos"), boton("+15 s", () => saltar(15), "", "Adelante 15 segundos"), velocidad)),
+    estado, ...lineas, p.fuentes.length ? crear("p", "tenue", "Sale de tus apuntes: " + p.fuentes.join("; ")) : "");
+  scrollTo(0, 0);
+}
+
+function navegar() {
+  const mia = ++vez, id = location.hash.slice(1), sonando = vista.querySelector("audio");
+  clearTimeout(espera);
+  if (sonando) sonando.pause();
+  if (id) escuchar(mia, id); else lista(mia);
+}
+addEventListener("hashchange", navegar);
+if (PARAMS.get("id") && !location.hash) history.replaceState(null, "", "#" + PARAMS.get("id"));
+navegar();
+</script>
+</body></html>

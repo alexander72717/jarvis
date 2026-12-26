@@ -9,7 +9,7 @@ import re
 from pathlib import Path
 
 from . import registro
-from . import candado, config, herramientas
+from . import candado, config, extras, herramientas
 from .herramientas import Contexto, fecha_legible, ubicacion
 from .router import SinProveedores
 
@@ -199,7 +199,7 @@ class Agente:
         memorias = ("\nLo que sabes del usuario (memoria a largo plazo):\n" + "\n".join(lista[:28])) if lista else ""
         from . import analisis, guardados, modos
 
-        memorias += guardados.instruccion(consulta) + modos.instruccion() + analisis.instruccion()
+        memorias += guardados.instruccion(consulta) + modos.instruccion() + analisis.instruccion() + extras.instruccion()
         trato = config.tratamiento()
         nombre_u = config.usuario() or "tu usuario"
         if compacto:
@@ -237,7 +237,7 @@ class Agente:
         from . import modos
 
         return PERSONALIDAD_CORTA.format(nombre=config.nombre_asistente(), usuario=config.usuario() or "tu usuario",
-                                         trato=f"Llámalo «{trato}» a veces." if trato else "") + modos.instruccion()
+                                         trato=f"Llámalo «{trato}» a veces." if trato else "") + modos.instruccion() + extras.instruccion()
 
     async def contexto_local(self, consulta: str) -> str:
         u = await ubicacion()

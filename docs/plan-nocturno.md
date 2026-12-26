@@ -11,10 +11,10 @@ hardware ni mueve archivos sin que se pida; los puertos seriales no se abren sol
 - [x] 0. Funciones en archivos sueltos (`jarvis/extras/`), página «Todo lo que sabe hacer» y candado contra instrucciones escondidas
 
 ## Estudiar
-- [ ] 1. Mis apuntes: pregunta a tus PDF y notas, con archivo y página
-- [ ] 2. Tarjetas y quices con repetición espaciada (FSRS), también de idiomas con pronunciación
-- [ ] 3. Podcast de un tema a dos voces, para oír en el celular
-- [ ] 4. Tutor: pregunta en vez de dar la respuesta, y «explícamelo tú»
+- [x] 1. Mis apuntes: pregunta a tus PDF y notas, con archivo y página
+- [x] 2. Tarjetas y quices con repetición espaciada (FSRS), también de idiomas con pronunciación
+- [x] 3. Podcast de un tema a dos voces, para oír en el celular
+- [x] 4. Tutor: pregunta en vez de dar la respuesta, y «explícamelo tú»
 - [ ] 5. Grabar la clase: transcripción, resumen, tareas y tarjetas
 
 ## Hablarle sin manos
