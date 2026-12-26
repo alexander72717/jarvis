@@ -709,7 +709,6 @@ function manejar(ev) {
     case "control_aviso":
       if (ES_REMOTO) return;  // es para las pantallas del PC
       aviso("CONTROL REMOTO", ev.texto, ev.activo);
-      if (ev.activo) decir(ev.texto);
       return;
     case "visual":
       cerrarVisual();
@@ -1223,6 +1222,7 @@ function iniciarUI() {
   $("#cerrar-ajustes").onclick = () => $("#ajustes").classList.add("oculto");
   $("#chk-voz").onchange = (e) => { S.vozActiva = e.target.checked; guardar("voz", S.vozActiva); pintarBotonVoz(); };
   $("#chk-silenciar").checked = S.silenciarPC;
+  $("#chk-silenciar").closest("label").classList.toggle("oculto", !["127.0.0.1", "localhost"].includes(location.hostname));  // desde el celular el PC no se toca
   $("#chk-silenciar").onchange = (e) => { S.silenciarPC = e.target.checked; guardar("silenciarPC", S.silenciarPC); revisarSilencio(); };
   $("#chk-ligero").checked = S.ligero;
   $("#chk-ligero").onchange = (e) => { S.ligero = e.target.checked; S.ligeroAuto = false; guardar("ligero", S.ligero); document.body.classList.toggle("ligero", S.ligero); };

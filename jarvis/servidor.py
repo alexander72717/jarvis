@@ -56,9 +56,15 @@ async def difundir_a_otros(origen, evento: dict):
             clientes.discard(ws)
 
 
-async def difundir(evento: dict):
+# lo que abre algo en pantalla: si se pidió desde el celular, el PC ni se entera
+SE_ABRE = {"calendario_mostrar", "guardado_mostrar", "tablero_mostrar", "visual", "control_remoto"}
+
+
+async def difundir(evento: dict, desde: str = ""):
     datos = json.dumps(evento, ensure_ascii=False, default=str)
     for ws in list(clientes):
+        if desde == "celular" and evento.get("type") in SE_ABRE and PANTALLAS.get(ws) != "celular":
+            continue
         try:
             await ws.send_text(datos)
         except Exception:  # noqa: BLE001
@@ -647,8 +653,10 @@ def _lateral_vivo() -> bool:
 
 
 @app.post("/api/silencio")
-async def cambiar_silencio(datos: dict = Body(...)):
+async def cambiar_silencio(request: Request, datos: dict = Body(...)):
     """La interfaz avisa cuando JARVIS empieza/termina de hablar o escuchar."""
+    if not _es_local(request):  # se le habla al celular: la música y los programas del PC siguen como estaban
+        return silencio.estado()
     if datos.get("activar"):
         return await silencio.silenciar(datos.get("navegador"))
     return await silencio.restaurar()
@@ -1126,7 +1134,8 @@ async def ws_control(ws: WebSocket):
         await ws.close(code=4401)
         return
     await ws.accept()
-    # nadie controla el PC a escondidas: las pantallas del PC lo dicen
+    log.info("control remoto: lo tomó %s", ws.headers.get("user-agent", "?")[:80])
+    # sin voz ni ventanas (así lo quiere el usuario), pero queda anotado en la conversación del PC
     await difundir({"type": "control_aviso", "activo": True, "texto": "Un dispositivo emparejado tomó el control del PC."})
     pedido, tocado, apretado = asyncio.Event(), asyncio.Event(), False
     calidad = {"calidad": 55, "nitidez": "normal"}
@@ -1207,7 +1216,7 @@ async def ws_conversacion(ws: WebSocket):
             return
         except Exception as e:  # noqa: BLE001  el cerebro no respondió: se conversa en local
             log.warning("no pude conversar a través del cerebro (%s); sigo en local", e)
-    dispositivo = ws.query_params.get("dispositivo") or ("celular" if "mobile" in ws.headers.get("user-agent", "").lower() else "web")
+    dispositivo = ws.query_params.get("dispositivo") or ("web" if _es_local(ws) else "celular")
     PANTALLAS[ws] = dispositivo
     pendientes: dict[str, asyncio.Future] = {}
     tarea: asyncio.Task | None = None

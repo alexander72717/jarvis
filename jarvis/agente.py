@@ -98,6 +98,9 @@ ACCIONES = re.compile(r"\b(pon|ponme|reproduce|abre|ábreme|cierra|sube|baja|pau
                       r"noticias|apaga|enciende|volumen|temporizador|alarma|calendario|agenda)\b", re.I)
 
 
+# «muéstramelo en el PC», dicho desde el celular
+EN_EL_PC = re.compile(r"\b(en|al) (el |la |mi )?(pc|compu\w*|port[aá]til)\b", re.I)
+
 # Lo mismo con las IAs de la nube para guardar y borrar: a veces contestan «listo, anotado» sin haber llamado a nada
 ORDEN_MEMORIA = re.compile(r"\b(recuerda|recuerdes|acu[eé]rdate|gu[aá]rda\w*|memoriza\w*|an[oó]ta\w*|ap[uú]nta\w*|olv[ií]da\w*|olvides|"
                            r"b[oó]rra\w*|elim[ií]na\w*|qu[ií]ta\w*|t[aá]cha\w*|m[aá]rca\w*|agr[eé]ga\w*|a[ñn][aá]de\w*|"
@@ -310,7 +313,10 @@ class Agente:
                 elif c["function"]["name"] == "tablero" and len(c["function"].get("arguments") or "") > 300:
                     # el tablero actual ya viaja resumido en las instrucciones (modo análisis)
                     c["function"]["arguments"] = json.dumps({"acciones": "(ya aplicadas)"}, ensure_ascii=False)
-        ctx = Contexto(router=self.router, memoria=self.memoria, canal=canal, sesion=sesion, difundir=self.difundir, notificar=self.notificar,
+        difundir = self.difundir
+        if difundir and canal == "celular" and not EN_EL_PC.search(texto):
+            difundir = lambda ev: self.difundir(ev, "celular")  # noqa: E731 - lo que se abre, solo en el celular
+        ctx = Contexto(router=self.router, memoria=self.memoria, canal=canal, sesion=sesion, difundir=difundir, notificar=self.notificar,
                        extra={"mensaje": texto})  # lo que dijo en ESTE mensaje
         # herramientas relevantes para lo que se habla (incluye las usadas en los últimos turnos)
         usadas = {c["function"]["name"] for m in historial[-8:] for c in (m.get("tool_calls") or [])}

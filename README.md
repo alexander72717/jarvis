@@ -109,6 +109,9 @@ sigue permitiendo: `scripts/desplegar_casaos.ps1` (desde PowerShell) lo sube con
 4. En la página que se abre toca **Instalar** (también está en ⚙ → «Instalar JARVIS como app»; en iPhone, Safari → Compartir → «Agregar a
    inicio»). Queda como una app más. Solo funciona con el PC encendido.
 
+Usarlo desde el celular no cambia nada en el PC: no abre ventanas, no habla ni pausa la música. Si quieres ver algo allá, dilo:
+«muéstrame la lista en el PC».
+
 **Archivos entre dispositivos** (pasan por el PC, dentro de Tailscale, y se borran a los 7 días):
 - PC → celular: «mándame al celular la factura que tengo en el escritorio» → aparece una tarjeta para descargarla.
 - Celular → PC: en Android, **Compartir → JARVIS** (app instalada) o el 📎 de la app; luego «guárdalo en el escritorio
@@ -204,7 +207,7 @@ Ideas del fork Maicol, adaptadas al cerebro en el servidor y sin sus permisos fl
 - **«Avísame cuando…»:** vigila en el PC que un programa se cierre o se abra, que termine una descarga, que el PC se desocupe o que aparezca un archivo.
 - **Proactivo:** comenta lo que de verdad importa (disco lleno, app colgada, batería) y ofrece lo que sueles abrir a esa hora. Un comentario cada 25 min como mucho, nunca en modo juego o noche. `PROACTIVO=0` en el `.env` del PC lo apaga.
 - **Habilidades:** lo que Claude Code resuelve una vez queda como script en `data/habilidades/`. Cada ejecución pide confirmación.
-- **Control remoto:** pantalla del PC en vivo con ratón y teclado desde un celular emparejado. **Apagado por defecto:** se prende con ⚙ → «Prender el control remoto» o diciendo «prende el control remoto» (pide confirmación). Queda guardado como `CONTROL_REMOTO` en el `.env` del PC, y las pantallas del PC avisan cuando alguien lo toma. La IA solo puede abrir el panel, no mover nada. Gira el celular para ver el PC más grande; si la red se corta un momento, vuelve solo.
+- **Control remoto:** pantalla del PC en vivo con ratón y teclado desde un celular emparejado. **Apagado por defecto:** se prende con ⚙ → «Prender el control remoto» o diciendo «prende el control remoto» (pide confirmación). Queda guardado como `CONTROL_REMOTO` en el `.env` del PC, y cada vez que alguien lo toma queda anotado en la conversación del PC y en el registro, sin voz ni ventanas. La IA solo puede abrir el panel, no mover nada. Gira el celular para ver el PC más grande; si la red se corta un momento, vuelve solo.
 
 ## Para usarlo de verdad cada día
 

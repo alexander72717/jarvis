@@ -619,10 +619,7 @@ class Conversacion:
                 self.t.configure(state="disabled")
                 self.t.see("end")
         elif tipo == "control_aviso":  # alguien toma (o suelta) el control del PC desde el celular
-            self.escribir(ev.get("texto", ""), "aviso")
-            if ev.get("activo"):
-                self.decir(ev.get("texto", ""))
-                self.abrir()
+            self.escribir(ev.get("texto", ""), "nota")  # sin voz ni abrir la ventana: el PC no se inmuta
         elif tipo == "modo":
             self.escribir(f"Modo {ev['nombre']} activado" if ev.get("nombre") else "Modo desactivado", "nota")
         elif tipo == "archivo":
