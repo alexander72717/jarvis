@@ -38,7 +38,7 @@ hardware ni mueve archivos sin que se pida; los puertos seriales no se abren sol
 ## Día a día
 - [x] 16. En qué se va el tiempo del PC y los juegos de Steam
 - [x] 17. Ordenar descargas y escaneos con nombre de verdad, con deshacer
-- [ ] 18. Bitácora de un proyecto para la feria, con evidencia
+- [x] 18. Bitácora de un proyecto para la feria, con evidencia
 - [ ] 19. Buscar en todo lo que hemos hablado
 - [ ] 20. Modo exposición: el celular pasa las diapositivas
 - [ ] 21. Que cualquier programa avise a la isla al terminar

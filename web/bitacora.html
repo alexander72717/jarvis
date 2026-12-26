@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#131313">
+<title>JARVIS · Bitácora</title>
+<link rel="icon" href="/static/jarvis.png">
+<link rel="stylesheet" href="/static/pagina.css">
+<style>
+.dia { margin-bottom: 10px; }
+.dia h2 { margin: 0 0 6px; color: var(--texto); font-size: 16px; }
+.dia h2::first-letter { text-transform: uppercase; }
+.dia h3 { margin: 12px 0 2px; color: var(--tenue); font-size: 13px; font-weight: 600; }
+.dia p { margin: 0; }
+.dia ul { margin: 0; padding-left: 18px; font-size: 14px; overflow-wrap: anywhere; }
+.fotos { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 6px; }
+.fotos img { display: block; width: 100%; height: 130px; object-fit: cover; border-radius: 10px; }
+label { display: block; margin: 0 4px 4px; color: var(--tenue); font-size: 13px; }
+form .fila { align-items: flex-end; }
+form .fila > div { flex: 1 1 150px; }
+form.tarjeta input { background: var(--alta); }
+.ficha { justify-content: flex-start; width: 100%; margin-bottom: 6px; padding: 12px 16px; text-align: left; }
+#aviso { padding: 12px 14px; border-radius: 14px; background: var(--caja); }
+@media print {
+  :root { color-scheme: light; --fondo: #fff; --caja: #fff; --alta: #eee; --texto: #111; --tenue: #555; }
+  .no-imprimir { display: none !important; }
+  main { max-width: none; padding: 0; }
+  .tarjeta { padding: 0 0 12px; border-bottom: 1px solid #ccc; border-radius: 0; }
+  .dia h2, .dia h3 { break-after: avoid; }
+  .fotos img { height: 150px; break-inside: avoid; }
+}
+</style>
+</head>
+<body><main>
+<div class="fila no-imprimir" id="acciones"></div>
+<h1 id="titulo">Bitácora</h1><p class="tenue" id="sub">Cargando…</p>
+<p id="aviso" class="no-imprimir" role="status" hidden></p>
+<div id="cuerpo"></div>
+</main>
+<script>
+"use strict";
+const $ = (s) => document.querySelector(s);
+const SUFIJO = new URLSearchParams(location.search).has("incrustado") ? "?incrustado=1" : "";
+const id = decodeURIComponent(location.pathname.split("/")[2] || "");
+
+function crear(etiqueta, clase, texto) {
+  const e = document.createElement(etiqueta);
+  if (clase) e.className = clase;
+  if (texto !== undefined) e.textContent = texto;
+  return e;
+}
+function enlace(texto, ruta, clase = "boton") { const a = crear("a", clase, texto); a.href = ruta; return a; }
+function campo(nombre, texto, tipo = "text", valor = "") {
+  const d = crear("div"), l = crear("label", "", texto), i = crear("input");
+  i.id = l.htmlFor = nombre; i.type = tipo; i.value = valor; i.required = true; i.autocomplete = "off";
+  d.append(l, i);
+  return d;
+}
+function avisar(texto) { $("#aviso").hidden = !texto; $("#aviso").textContent = texto || ""; }
+const fecha = (iso) => new Date(iso + "T12:00").toLocaleDateString("es", { weekday: "long", day: "numeric", month: "long" });
+
+async function pedir(ruta, datos) {
+  const r = await fetch("/api/bitacora" + ruta, datos && { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(datos) }).catch(() => null);
+  const cuerpo = r ? await r.json().catch(() => null) : null;
+  if (r && r.ok && cuerpo) return cuerpo;
+  avisar((cuerpo && cuerpo.error) || "No pude hablar con JARVIS. ¿Está abierto en el PC?");
+  return null;
+}
+
+function dia(b, d) {
+  const s = crear("section", "tarjeta dia");
+  s.append(crear("h2", "", fecha(d.fecha)));
+  if (d.resumen) s.append(crear("p", "", d.resumen));
+  for (const [clave, titulo] of Object.entries(b.titulos)) {
+    const v = d.evidencia[clave];
+    if (!v || !v.length) continue;
+    s.append(crear("h3", "", titulo));
+    if (clave === "fotos") {
+      const f = crear("div", "fotos");
+      v.forEach((nombre, i) => {
+        const img = crear("img"); img.alt = nombre; img.title = nombre;
+        img.onerror = () => img.replaceWith(crear("small", "", nombre));
+        img.src = `/bitacora/${encodeURIComponent(b.id)}/foto/${d.fecha}/${i}`; f.append(img);
+      });
+      s.append(f);
+      if (d.evidencia.mas_fotos) s.append(crear("small", "", `y ${d.evidencia.mas_fotos} fotos más en la carpeta`));
+    } else if (Array.isArray(v)) { const ul = crear("ul"); ul.append(...v.map((t) => crear("li", "", t))); s.append(ul); }
+    else s.append(crear("p", "", v));
+  }
+  return s;
+}
+
+async function una() {
+  $("#acciones").replaceChildren(enlace("‹ Todas", "/bitacora" + SUFIJO));
+  const b = await pedir("/" + encodeURIComponent(id));
+  if (!b) { $("#sub").textContent = ""; return; }
+  const imprimir = crear("button", "", "Imprimir"), rehacer = crear("button", "", "Poner al día");
+  imprimir.onclick = () => print();
+  rehacer.onclick = async () => {
+    rehacer.disabled = true; avisar("Reuniendo la evidencia y redactando… puede tardar un minuto.");
+    const r = await pedir("", { proyecto: b.proyecto, periodo: b.periodo });
+    if (r) { avisar(""); if (r.id === id) una(); else location.href = `/bitacora/${r.id}${SUFIJO}`; } else rehacer.disabled = false;
+  };
+  $("#acciones").append(enlace("Bajar en Word", `/bitacora/${encodeURIComponent(b.id)}/word`, "boton si"), imprimir, rehacer);
+  document.title = "Bitácora " + b.proyecto;
+  $("#titulo").textContent = "Bitácora: " + b.proyecto;
+  $("#sub").textContent = `${b.lapso} · ${b.dias.length} día${b.dias.length === 1 ? "" : "s"} con evidencia`
+    + (b.redactada ? " · resúmenes redactados con IA a partir de la evidencia de cada día" : "");
+  const cuerpo = $("#cuerpo");
+  cuerpo.replaceChildren(crear("p", "tenue no-imprimir", b.carpeta ? "Carpeta: " + b.carpeta : "No encontré la carpeta del proyecto: dile a JARVIS dónde está para sumar archivos, fotos y commits."),
+    ...(b.dias.length ? b.dias.map((d) => dia(b, d)) : [crear("p", "vacio", "No hay nada anotado en este periodo.")]));
+  const f = crear("form", "tarjeta no-imprimir"), fila = crear("div", "fila"), boton = crear("button", "si", "Agregar"), hoy = new Date().toLocaleDateString("sv");
+  fila.append(campo("fecha", "Día", "date", hoy < b.hasta ? hoy : b.desde), campo("texto", "Qué hiciste"), boton);
+  fila.children[1].style.flex = "3 1 220px"; fila.querySelector("#texto").maxLength = 600;
+  f.append(fila); cuerpo.append(crear("h2", "no-imprimir", "Agregar algo a mano"), f);
+  f.onsubmit = async (e) => {
+    e.preventDefault(); boton.disabled = true;
+    const r = await pedir(`/${encodeURIComponent(id)}/anotar`, { fecha: $("#fecha").value, texto: $("#texto").value });
+    boton.disabled = false;
+    if (r) { await una(); avisar(r.texto); }
+  };
+}
+
+async function todas() {
+  $("#titulo").textContent = "Bitácora de proyectos";
+  $("#sub").textContent = "Junta tus notas, archivos, fotos y commits de cada día, lista para imprimir o llevar a la feria.";
+  const r = await pedir("");
+  if (!r) return;
+  const f = crear("form", "tarjeta"), fila = crear("div", "fila"), boton = crear("button", "si", "Armar"), lista = crear("datalist");
+  fila.append(campo("proyecto", "Proyecto"), campo("periodo", "Periodo", "text", "este mes"), boton);
+  lista.id = "proyectos";
+  for (const p of r.proyectos) { const o = crear("option"); o.value = p; lista.append(o); }
+  f.append(fila, lista);
+  $("#cuerpo").replaceChildren(f, ...(r.hechas.length ? [crear("h2", "", "Ya armadas")] : [crear("p", "vacio", "Todavía no hay ninguna.")]), ...r.hechas.map((b) => {
+    const a = enlace("", `/bitacora/${encodeURIComponent(b.id)}${SUFIJO}`, "boton ficha"), d = crear("div");
+    d.append(crear("div", "", b.proyecto), crear("small", "", `${b.periodo} · ${b.dias} día${b.dias === 1 ? "" : "s"}`)); a.append(d);
+    return a;
+  }));
+  $("#proyecto").setAttribute("list", "proyectos");
+  f.onsubmit = async (e) => {
+    e.preventDefault(); boton.disabled = true; avisar("Reuniendo la evidencia y redactando… puede tardar un minuto.");
+    const b = await pedir("", { proyecto: $("#proyecto").value, periodo: $("#periodo").value });
+    if (b) location.href = `/bitacora/${b.id}${SUFIJO}`; else boton.disabled = false;
+  };
+}
+(id ? una : todas)();
+</script></body></html>
