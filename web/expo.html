@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#131313">
+<title>JARVIS · Exposición</title>
+<link rel="icon" href="/static/jarvis.png">
+<link rel="stylesheet" href="/static/pagina.css">
+<style>
+html, body { height: 100%; }
+main { display: flex; flex-direction: column; gap: 10px; height: 100dvh; padding: 12px; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+#reloj { text-align: center; font-size: 52px; font-weight: 600; line-height: 1.1; font-variant-numeric: tabular-nums; }
+#reloj.poco { color: var(--aviso); }
+#reloj.pasado { color: var(--mal); }
+#detalle { text-align: center; margin: 0; min-height: 20px; }
+#pasar { display: flex; flex: 1; gap: 10px; min-height: 200px; }
+#pasar button { flex: 1; flex-direction: column; border-radius: 24px; font-size: 20px; }
+#pasar button span { font-size: 48px; line-height: 1; }
+#pasar [data-tecla=siguiente] { flex: 2.2; }
+.abajo button { flex: 1; min-height: 54px; }
+#notas { flex: 0 1 34%; min-height: 0; overflow: auto; padding: 12px 14px; border-radius: 16px; background: var(--caja); font-size: 17px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+#antes { display: flex; flex-direction: column; gap: 10px; }
+#antes textarea { min-height: 130px; resize: vertical; }
+label { color: var(--tenue); font-size: 13px; margin: 0 4px; }
+#error { padding: 12px 14px; border-radius: 14px; background: #35241f; }
+#error p { margin: 4px 0; }
+</style>
+</head>
+<body><main>
+<div id="error" role="alert" hidden></div>
+<section id="antes">
+  <h1>Exposición</h1>
+  <p class="tenue">Abre la presentación en el PC y déjala al frente. «Empezar» la pone en pantalla completa (F5) y arranca el reloj. El PC no se duerme ni muestra notificaciones mientras dura.</p>
+  <label for="minutos">Minutos que tienes</label><input id="minutos" type="number" min="1" max="180" step="1" inputmode="numeric" value="10">
+  <label for="texto">Notas (opcional, se quedan en este celular)</label><textarea id="texto" maxlength="20000" placeholder="Pega aquí lo que quieres tener a la vista"></textarea>
+  <button class="si" id="empezar" type="button" style="min-height:64px;font-size:18px">Empezar</button>
+</section>
+<section id="durante" hidden style="display:flex;flex-direction:column;gap:10px;flex:1;min-height:0">
+  <div><div id="reloj" role="timer">0:00</div><p id="detalle" class="tenue"></p></div>
+  <div id="pasar">
+    <button type="button" data-tecla="anterior"><span aria-hidden="true">‹</span>Anterior</button>
+    <button type="button" data-tecla="siguiente" class="si"><span aria-hidden="true">›</span>Siguiente</button>
+  </div>
+  <div id="notas" hidden></div>
+  <div class="fila abajo"><button type="button" data-tecla="negra" id="negra" aria-pressed="false">Pantalla negra</button><button type="button" id="terminar">Terminar</button></div>
+</section>
+</main>
+<script>
+"use strict";
+const $ = (s) => document.querySelector(s);
+const leer = (c) => { try { return localStorage.getItem(c); } catch { return null; } };
+const guardar = (c, v) => { try { v === null ? localStorage.removeItem(c) : localStorage.setItem(c, v); } catch { /* sin almacenamiento: solo no se recuerda */ } };
+let inicio = 0, minutos = 10, avisados = 0, seguro = 0, bloqueo = null;
+
+const vibrar = (patron) => navigator.vibrate && navigator.vibrate(patron);
+const hms = (s) => { const a = Math.abs(s), h = Math.floor(a / 3600), m = Math.floor(a / 60) % 60; return `${s < 0 ? "+" : ""}${h ? h + ":" + String(m).padStart(2, "0") : m}:${String(a % 60).padStart(2, "0")}`; };
+
+function fallo(texto, apagado) {
+  const e = $("#error"); e.hidden = !texto; e.replaceChildren();
+  for (const t of [texto, apagado ? "Para prenderlo dile a JARVIS en el PC «prende el control remoto» y acepta el permiso." : ""]) if (t) { const p = document.createElement("p"); p.textContent = t; e.append(p); }
+}
+
+async function mandar(accion) {
+  const r = await fetch("/api/expo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ accion, minutos }) }).catch(() => null);
+  const d = r ? await r.json().catch(() => null) : null;
+  if (!r || !d) { fallo("Sin conexión con el PC: la diapositiva no cambió."); vibrar([60, 60, 60]); return null; }
+  fallo(r.ok ? "" : d.error || "No se pudo.", d.control === false);
+  return r.ok ? d : null;
+}
+
+function pintar() {
+  if (!inicio) return;
+  const quedan = Math.round(minutos * 60 - (Date.now() - inicio) / 1000), r = $("#reloj");
+  r.textContent = hms(quedan);
+  r.className = quedan < 0 ? "pasado" : quedan <= 60 ? "poco" : "";
+  $("#detalle").textContent = quedan < 0 ? "Te pasaste del tiempo" : quedan <= 60 ? "Último minuto" : `de ${minutos} min`;
+  if (quedan <= 0 && avisados < 2) { avisados = 2; vibrar([500, 200, 500, 200, 500]); }
+  else if (quedan <= 60 && minutos > 1 && avisados < 1) { avisados = 1; vibrar([400, 200, 400]); }
+}
+
+async function mantener() {  // que tampoco se apague la pantalla del celular (solo con https; si no, sigue igual)
+  try { bloqueo = await navigator.wakeLock.request("screen"); } catch { bloqueo = null; }
+}
+
+function entrar() {
+  $("#antes").hidden = true; $("#durante").hidden = false;
+  const notas = $("#texto").value.trim();
+  $("#notas").hidden = !notas; $("#notas").textContent = notas;
+  pintar(); mantener();
+}
+
+function salir() {
+  inicio = 0; avisados = 0; guardar("expo", null);
+  if (bloqueo) bloqueo.release().catch(() => {});
+  clearTimeout(seguro); $("#terminar").textContent = "Terminar"; $("#terminar").className = "";
+  $("#negra").setAttribute("aria-pressed", "false");
+  $("#antes").hidden = false; $("#durante").hidden = true;
+}
+
+$("#empezar").onclick = async () => {
+  minutos = Math.max(1, Math.min(180, Math.round(Number($("#minutos").value)) || 10));
+  $("#empezar").disabled = true;
+  const d = await mandar("empezar");
+  $("#empezar").disabled = false;
+  if (!d) return;
+  vibrar(40);  // el toque da permiso para vibrar después
+  inicio = Date.now(); avisados = 0;
+  guardar("expo", JSON.stringify({ inicio, minutos }));
+  entrar();
+};
+for (const b of document.querySelectorAll("[data-tecla]")) b.onclick = async () => {
+  vibrar(25);
+  const d = await mandar(b.dataset.tecla);
+  if (d) $("#negra").setAttribute("aria-pressed", String(b.id === "negra" && $("#negra").getAttribute("aria-pressed") !== "true"));
+};
+$("#terminar").onclick = async (e) => {  // dos toques: uno sin querer sacaría la presentación frente a todos
+  const b = e.currentTarget;
+  if (b.className !== "si") { b.className = "si"; b.textContent = "Toca otra vez"; seguro = setTimeout(() => { b.className = ""; b.textContent = "Terminar"; }, 3000); return; }
+  await mandar("terminar");
+  salir();
+};
+$("#texto").value = leer("expoNotas") || "";
+$("#texto").onchange = () => guardar("expoNotas", $("#texto").value);
+const pedidos = Number(new URLSearchParams(location.search).get("minutos"));
+if (pedidos >= 1 && pedidos <= 180) $("#minutos").value = Math.round(pedidos);
+
+try {  // si se recargó en plena exposición, sigue donde iba
+  const previa = JSON.parse(leer("expo") || "null");
+  if (previa && Date.now() - previa.inicio < previa.minutos * 60000 + 3600000) { ({ inicio, minutos } = previa); avisados = Date.now() - inicio > minutos * 60000 ? 2 : 0; entrar(); }
+} catch { guardar("expo", null); }
+
+fetch("/api/expo").then((r) => r.json()).then((d) => { if (!d.control) fallo("El control remoto está apagado en el PC, y es lo que mueve las diapositivas.", true); }).catch(() => fallo("No pude hablar con JARVIS. ¿Está abierto en el PC?"));
+setInterval(pintar, 250);
+setInterval(() => { if (inicio) mandar("latido"); }, 20000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden && inicio) { mandar("latido"); mantener(); } });
+</script></body></html>

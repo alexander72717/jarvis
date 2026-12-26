@@ -87,7 +87,7 @@ def capturar(calidad: int = 55, nitidez: str = "normal") -> tuple[bytes, str]:
 # ---------- teclado ----------
 TECLAS = {"enter": "enter", "borrar": "backspace", "esc": "esc", "tab": "tab", "espacio": "space",
           "arriba": "up", "abajo": "down", "izquierda": "left", "derecha": "right", "win": "win", "supr": "delete",
-          "inicio": "home", "fin": "end"}
+          "inicio": "home", "fin": "end", "negra": "b"}
 ATAJOS = {"copiar": ("ctrl", "c"), "pegar": ("ctrl", "v"), "cortar": ("ctrl", "x"), "deshacer": ("ctrl", "z"),
           "todo": ("ctrl", "a"), "cambiar_ventana": ("alt", "tab"), "cerrar_ventana": ("alt", "f4"), "escritorio": ("win", "d"),
           "minimizar": ("win", "down"), "maximizar": ("win", "up"), "buscar": ("win", "s"), "recorte": ("win", "shift", "s"),

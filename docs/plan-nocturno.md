@@ -40,7 +40,7 @@ hardware ni mueve archivos sin que se pida; los puertos seriales no se abren sol
 - [x] 17. Ordenar descargas y escaneos con nombre de verdad, con deshacer
 - [x] 18. Bitácora de un proyecto para la feria, con evidencia
 - [x] 19. Buscar en todo lo que hemos hablado
-- [ ] 20. Modo exposición: el celular pasa las diapositivas
+- [x] 20. Modo exposición: el celular pasa las diapositivas
 - [ ] 21. Que cualquier programa avise a la isla al terminar
 
 ## Cierre
