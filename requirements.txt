@@ -31,3 +31,4 @@ fsrs>=6.3  # repetición espaciada de las tarjetas
 sounddevice>=0.5; sys_platform == "win32"  # el micrófono: sabe cuándo terminas de hablar y atiende a «Oye Jarvis»
 onnxruntime>=1.20; sys_platform == "win32"
 pywebview>=6.2; sys_platform == "win32"  # el visor: visuales y tableros dentro de JARVIS, sin navegador
+pyserial

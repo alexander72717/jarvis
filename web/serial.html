@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#131313">
+<title>JARVIS · Placas</title>
+<link rel="icon" href="/static/jarvis.png">
+<link rel="stylesheet" href="/static/pagina.css">
+<style>
+#consola { height: 42vh; min-height: 200px; margin: 0; overflow: auto; padding: 12px 14px; border-radius: 16px; background: #0d0d0d; font: 12.5px/1.5 Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+#consola .f { color: var(--mal); }
+.fallo b { display: block; font-weight: 600; } .fallo { border-left: 3px solid var(--mal); }
+.fallo code { display: block; margin: 6px 4px; font: 12.5px/1.5 Consolas, monospace; color: var(--acento); overflow-wrap: anywhere; }
+.dato svg { display: block; width: 100%; height: 44px; margin-top: 4px; } .dato b { float: right; font-variant-numeric: tabular-nums; }
+.dato { min-width: 0; overflow: hidden; }
+</style>
+</head>
+<body><main><div class="fila"><h1 class="crece">Placas</h1><button id="soltar" hidden>Soltar el puerto</button></div>
+<form class="tarjeta" id="abrir"><div class="fila"><select class="crece" name="puerto" aria-label="Puerto" style="flex-basis:170px"></select><select name="baudios" aria-label="Velocidad" style="width:110px"></select><button class="si" id="mirar">Mirar</button></div>
+<p class="tenue" style="margin-bottom:0">Abrir el puerto puede reiniciar la placa. Solo se lee: no se le manda nada.</p></form>
+<p id="estado" class="tenue" role="status"></p>
+<div id="fallos"></div>
+<section id="vivo" hidden><pre id="consola" tabindex="0" aria-label="Lo que dice la placa"></pre><div class="rejilla" id="datos" style="margin-top:8px"></div></section></main>
+<script>
+"use strict";
+const $ = (s) => document.querySelector(s);
+const crea = (tag, clase, texto) => { const e = document.createElement(tag); if (clase) e.className = clase; if (texto != null) e.textContent = texto; return e; };
+let desde = 0, abierto = "", firma = "", dicho = "";
+async function mandar(datos) {
+  $("#mirar").disabled = true;
+  try { const r = await fetch("/api/serial", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(datos) }), d = await r.json(); dicho = d.texto || d.error || ""; }
+  catch { dicho = "Sin conexión con JARVIS."; }
+  $("#mirar").disabled = false; $("#estado").textContent = dicho; await cargar();
+}
+$("#abrir").onsubmit = (e) => { e.preventDefault(); mandar(Object.fromEntries(new FormData(e.target))); };
+$("#soltar").onclick = () => mandar({ accion: "soltar" });
+function linea(valores) {
+  const NS = "http://www.w3.org/2000/svg", s = document.createElementNS(NS, "svg"), p = document.createElementNS(NS, "polyline"), min = Math.min(...valores), max = Math.max(...valores);
+  s.setAttribute("viewBox", "0 0 300 44"); s.setAttribute("preserveAspectRatio", "none"); s.setAttribute("aria-hidden", "true");
+  p.setAttribute("points", valores.map((v, i) => `${(i / (valores.length - 1) * 300).toFixed(1)},${(41 - (v - min) / (max - min || 1) * 38).toFixed(1)}`).join(" "));
+  p.setAttribute("fill", "none"); p.setAttribute("stroke", "#a9bed4"); p.setAttribute("stroke-width", "1.5"); p.setAttribute("vector-effect", "non-scaling-stroke"); s.append(p); return s;
+}
+async function cargar() {
+  let d;
+  try { d = await (await fetch(`/api/serial?desde=${desde}`)).json(); } catch { $("#estado").textContent = "Sin conexión con JARVIS."; return; }
+  if (d.abierto !== abierto || d.n < desde) { abierto = d.abierto; $("#consola").replaceChildren(); if (desde) { desde = 0; if (abierto) return cargar(); } }
+  $("#abrir").hidden = !!abierto; $("#soltar").hidden = !abierto; $("#vivo").hidden = !abierto;
+  if (!abierto) {
+    const nueva = JSON.stringify(d.puertos);
+    if (nueva !== firma) {
+      firma = nueva; $("#abrir").puerto.replaceChildren(...(d.puertos.length ? d.puertos.map((p) => new Option(`${p.puerto} · ${p.nombre}`, p.puerto)) : [new Option("No hay placas conectadas", "")]));
+      if (!$("#abrir").baudios.length) $("#abrir").baudios.append(...d.baudios.map((b) => new Option(b, b)));
+    }
+    $("#mirar").disabled = !d.puertos.length; $("#fallos").replaceChildren(); return;
+  }
+  $("#estado").textContent = d.error ? `${abierto} ${d.error}.` : `${abierto} a ${d.velocidad} · ${d.n} líneas`;
+  const c = $("#consola"), abajo = c.scrollTop + c.clientHeight > c.scrollHeight - 30, malas = new Set(d.fallos.map((f) => f.texto));
+  c.append(...d.lineas.map(([, , t]) => crea("div", malas.has(t) ? "f" : "", t))); while (c.childElementCount > 1500) c.firstChild.remove();
+  if (abajo) c.scrollTop = c.scrollHeight;
+  desde = d.n;
+  $("#fallos").replaceChildren(...d.fallos.slice().reverse().map((f) => {
+    const t = crea("div", "tarjeta fallo"); t.append(crea("b", "", f.que[0].toUpperCase() + f.que.slice(1) + (f.veces > 1 ? ` · ${f.veces} veces` : "")));
+    if (f.donde.length) { t.append(crea("small", "", "Pasó aquí, y se llegó desde lo de abajo:")); f.donde.forEach((x) => t.append(crea("code", "", x))); } else if (f.sin_donde) t.append(crea("small", "", f.sin_donde));
+    t.append(crea("p", "", f.revisar)); return t;
+  }));
+  $("#datos").replaceChildren(...Object.entries(d.series).map(([k, v]) => { const t = crea("div", "tarjeta dato"); t.append(crea("b", "", String(v[v.length - 1])), crea("small", "", k), linea(v)); return t; }));
+}
+(async function vive() { if (!document.hidden) await cargar(); setTimeout(vive, abierto ? 600 : 2500); })();
+</script></body></html>
