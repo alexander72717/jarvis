@@ -66,6 +66,16 @@ def main():
     control_remoto.guardar(True)
     assert (config.RAIZ / ".env").read_text(encoding="utf-8") == "A=1\nCONTROL_REMOTO=1\nB=2\n"
     config.RAIZ = raiz
+    # el QR del celular: la cámara lo precarga y luego lo abre el navegador; vencido, no entra y se explica qué hacer
+    from fastapi.testclient import TestClient
+    pases, s.PASES = s.PASES, Path(tempfile.mkdtemp()) / "pases.json"
+    codigo = asyncio.run(s.codigo_emparejar())["codigo"]
+    abrir = lambda c: TestClient(s.app, base_url="https://pc.ts.net").get(f"/?emparejar={c}")  # noqa: E731
+    assert abrir(codigo).status_code == 200 and abrir(codigo).status_code == 200
+    assert s.CODIGOS[codigo] <= s.time.time() + s.GRACIA_CODIGO, "tras usarlo no dura los 15 minutos completos"
+    s.CODIGOS[codigo] = 0
+    assert abrir(codigo).status_code == 401 and "QR nuevo" in abrir("inventado").text
+    s.PASES = pases
     print("seguridad: OK")
 
 

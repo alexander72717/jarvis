@@ -371,7 +371,9 @@ app.mount("/static", StaticFiles(directory=config.WEB), name="static")
 
 LOCALES = {"127.0.0.1", "::1", "localhost"}
 REENVIADO = ("x-forwarded-for", "forwarded", "tailscale-user-login")  # un proxy local entrega lo de fuera desde 127.0.0.1
-CODIGOS: dict[str, float] = {}  # códigos de emparejamiento de un solo uso -> vencimiento
+CODIGOS: dict[str, float] = {}  # códigos de emparejamiento -> vencimiento
+# la cámara de muchos celulares abre o precarga el enlace antes que el navegador: tras el primer uso el código aguanta este rato más
+GRACIA_CODIGO = 300
 PASES = config.DATOS / "pases.json"  # sesiones de los dispositivos emparejados (no son la clave maestra)
 
 
@@ -409,6 +411,17 @@ def _origen_valido(conexion) -> bool:
     return not origen or urlsplit(origen).netloc in (conexion.headers.get("host"), conexion.headers.get("x-forwarded-host"))
 
 
+PIDE_QR = """<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JARVIS · Conectar</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#141414;color:#ececec;
+font:16px/1.5 "Segoe UI",system-ui,sans-serif}main{max-width:360px;padding:24px}h1{font-size:21px;font-weight:600}li{margin:8px 0}
+details{margin-top:28px;color:#9c9c9c}input,button{font:inherit;padding:10px 12px;border:0;border-radius:10px;background:#262626;color:#ececec}
+</style></head><body><main><h1>Conecta este celular con un QR nuevo</h1><p>Los QR vencen a los pocos minutos. No necesitas ninguna clave:</p>
+<ol><li>En el PC, clic derecho en la isla de JARVIS → <b>App para el celular (QR)</b>.</li>
+<li>Escanea ese QR con la cámara y ábrelo en Chrome (en iPhone, Safari).</li></ol>
+<details><summary>Entrar con la clave del .env</summary><form method="post" action="/entrar"><p><input name="clave" type="password" aria-label="Clave" autocomplete="current-password">
+<button>Entrar</button></p></form></details></main></body></html>"""
+
+
 @app.middleware("http")
 async def proteger(request: Request, siguiente):
     """Quien no esté en este PC (LAN, CasaOS) debe conocer JARVIS_CLAVE; sin clave, solo entra lo local."""
@@ -420,8 +433,9 @@ async def proteger(request: Request, siguiente):
     if not clave:
         return JSONResponse({"error": "solo desde este PC"}, 403)
     codigo = request.query_params.get("emparejar")
-    if codigo and CODIGOS.pop(codigo, 0) > time.time():
-        # el QR del celular trae un código de un solo uso; se cambia por una sesión guardada en el navegador
+    if codigo and CODIGOS.get(codigo, 0) > time.time():
+        CODIGOS[codigo] = min(CODIGOS[codigo], time.time() + GRACIA_CODIGO)
+        # el QR del celular trae un código que vence pronto; se cambia por una sesión guardada en el navegador
         resp = RedirectResponse("/", status_code=303)
         pase = _nuevo_pase(request.headers.get("user-agent", "dispositivo"))
         resp.set_cookie("jarvis_pase", pase, max_age=365 * 86400, httponly=True, secure=True, samesite="lax")
@@ -429,8 +443,7 @@ async def proteger(request: Request, siguiente):
     if (request.cookies.get("jarvis_clave") == clave or request.headers.get("x-jarvis-clave") == clave
             or _pase_valido(request.cookies.get("jarvis_pase"))):
         return await siguiente(request)
-    return HTMLResponse("<body style='background:#02060d;color:#00e5ff;font-family:sans-serif;display:grid;place-items:center;height:100vh'>"
-                        "<form method=post action=/entrar><h2>J.A.R.V.I.S. · acceso restringido</h2><input name=clave type=password autofocus placeholder='clave'> <button>Entrar</button></form></body>", 401)
+    return HTMLResponse(PIDE_QR, 401)
 
 
 def _ws_permitido(ws: WebSocket) -> bool:
@@ -1025,7 +1038,7 @@ async def push_suscribir(request: Request, datos: dict = Body(...)):
 
 @app.get("/api/qr_celular")
 async def qr_celular():
-    """(En el PC) Un código de un solo uso como QR para escanear con el celular: de este mismo JARVIS o, si hay, del cerebro."""
+    """(En el PC) Un código que vence pronto, como QR para escanear con el celular: de este mismo JARVIS o, si hay, del cerebro."""
     import base64
     import io
 
@@ -1053,7 +1066,7 @@ async def pagina_celular():
 <style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#141414;color:#ececec;font:15px "Segoe UI",sans-serif;text-align:center}
 img{width:280px;background:#fff;padding:12px;border-radius:14px}small{color:#8e8e8e}</style></head><body><div>
 <h2 style="font-weight:500">Escanéalo con la cámara del celular</h2><div id="qr">Generando…</div>
-<p><small id="dir"></small><br><small>Vale 15 minutos y una sola vez. El celular necesita Tailscale encendido.</small></p></div>
+<p><small id="dir"></small><br><small>Vale 15 minutos. El celular necesita Tailscale encendido.</small></p></div>
 <script>fetch("/api/qr_celular").then(r=>r.json()).then(d=>{const q=document.getElementById("qr");
 if(d.error){q.textContent=d.error;return}q.innerHTML='<img alt="QR para emparejar el celular" src="data:image/png;base64,'+d.png+'">';
 document.getElementById("dir").textContent=d.direccion})</script></body></html>""")
@@ -1061,7 +1074,7 @@ document.getElementById("dir").textContent=d.direccion})</script></body></html>"
 
 @app.post("/api/codigo_emparejar")
 async def codigo_emparejar():
-    """Da un código de un solo uso (15 min) para entrar desde el celular sin teclear la clave."""
+    """Da un código (15 min; tras usarlo, 5 más) para entrar desde el celular sin teclear la clave."""
     import secrets as _s
 
     ahora = time.time()

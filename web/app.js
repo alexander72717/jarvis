@@ -1242,7 +1242,7 @@ function iniciarUI() {
     const r = await fetch("/api/qr_celular").then((x) => x.json()).catch(() => ({ error: "Sin respuesta" }));
     if (r.error) { caja.innerHTML = `<div class="vacio">${escapar(r.error)}</div>`; return; }
     caja.innerHTML = `<img src="data:image/png;base64,${r.png}" alt="QR para el celular">
-      <div class="vacio">Con Tailscale encendido en el celular, escanéalo con la cámara. Sirve una sola vez y vence en ${Math.round(r.vence_en / 60)} min.</div>`;
+      <div class="vacio">Con Tailscale encendido en el celular, escanéalo con la cámara. Vence en ${Math.round(r.vence_en / 60)} min.</div>`;
   };
   $("#sel-local").onchange = async (e) => {
     await fetch("/api/llaves", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ IA_LOCAL_MODO: e.target.value }) });

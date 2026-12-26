@@ -104,8 +104,8 @@ sigue permitiendo: `scripts/desplegar_casaos.ps1` (desde PowerShell) lo sube con
 1. En el `.env` del PC: `JARVIS_HOST=0.0.0.0`, una `JARVIS_CLAVE` larga y
    `JARVIS_CELULAR_URL=https://<pc>.<tailnet>.ts.net:8443`.
 2. HTTPS solo dentro de Tailscale (el micrófono del celular lo exige): `tailscale serve --bg --https=8443 http://127.0.0.1:8765`
-3. Clic derecho en la isla → **App para el celular (QR)**, o dile «¿dónde descargo la app?»: sale en la conversación un QR de un solo
-   uso (15 min). Con Tailscale encendido en el celular, escanéalo.
+3. Clic derecho en la isla → **App para el celular (QR)**, o dile «¿dónde descargo la app?»: sale en la conversación un QR que
+   vale 15 minutos. Con Tailscale encendido en el celular, escanéalo.
 4. En la página que se abre toca **Instalar** (también está en ⚙ → «Instalar JARVIS como app»; en iPhone, Safari → Compartir → «Agregar a
    inicio»). Queda como una app más. Solo funciona con el PC encendido.
 

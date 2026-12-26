@@ -612,7 +612,7 @@ class Conversacion:
                 self.escribir(ev["error"], "nota")
             else:
                 self.qr_img = tk.PhotoImage(data=ev["png"])  # se guarda: sin referencia, tk borra la imagen
-                self.escribir("Esta es la app para el celular: escanéalo con la cámara (con Tailscale encendido) y toca «Instalar». Vale 15 minutos y una sola vez.", "aviso")
+                self.escribir("Esta es la app para el celular: escanéalo con la cámara (con Tailscale encendido) y toca «Instalar». Vale 15 minutos.", "aviso")
                 self.t.configure(state="normal")
                 self.t.insert("end", "\n")
                 self.t.image_create("end", image=self.qr_img, padx=round(8 * self.e), pady=round(6 * self.e))
