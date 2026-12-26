@@ -18,16 +18,16 @@ hardware ni mueve archivos sin que se pida; los puertos seriales no se abren sol
 - [ ] 5. Grabar la clase: transcripción, resumen, tareas y tarjetas
 
 ## Hablarle sin manos
-- [ ] 6. «Hey Jarvis», deja de grabar solo, conversación seguida e interrumpirlo hablando
+- [x] 6. «Hey Jarvis», deja de grabar solo, conversación seguida e interrumpirlo hablando
 
 ## La isla
-- [ ] 7. Temporizadores, pomodoro y cronómetro vivos
+- [x] 7. Temporizadores, pomodoro y cronómetro vivos
 - [ ] 8. Soltar archivos encima y elegir qué hacer
 
 ## Escribir en cualquier programa
-- [ ] 9. Modo comando: «hazlo más formal» sobre lo seleccionado
-- [ ] 10. Dictado que se corrige y conoce tu vocabulario
-- [ ] 11. Copiar el texto de cualquier parte de la pantalla
+- [x] 9. Modo comando: «hazlo más formal» sobre lo seleccionado
+- [x] 10. Dictado que se corrige y conoce tu vocabulario
+- [x] 11. Copiar el texto de cualquier parte de la pantalla
 
 ## Taller
 - [ ] 12. Calculadora de taller: electrónica, engranajes, baterías, impresión

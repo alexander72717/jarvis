@@ -25,3 +25,6 @@ input, select, textarea { width: 100%; min-width: 0; padding: 10px 14px; border:
 .barra i { display: block; height: 100%; border-radius: 6px; background: var(--acento); }
 .vacio { padding: 24px 6px; color: var(--tenue); }
 [hidden] { display: none !important; }
+.tarjeta button, .tarjeta .boton, .tarjeta input, .tarjeta select, .tarjeta textarea { background: var(--alta); }
+.tarjeta button:hover, .tarjeta .boton:hover { background: #303030; }
+.tarjeta button.si, .tarjeta .boton.si { background: var(--acento); }

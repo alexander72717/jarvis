@@ -101,7 +101,7 @@ def dar_foco(hwnd: int):
 
 class Lateral:
     def __init__(self):
-        self.prefs = {"fijo": False}
+        self.prefs = {"fijo": False, "oido": False, "seguir": True}
         try:
             self.prefs.update(json.loads(PREFS.read_text(encoding="utf-8")))
         except (OSError, ValueError):
@@ -119,14 +119,20 @@ class Lateral:
 
         self.isla = Isla(self.raiz, URL, self.alternar, self.menu)
         _, arriba, _, abajo = area_trabajo()
-        self.conv = Conversacion(self.raiz, URL, self.mostrar, self.esconder, abajo - arriba - DEBAJO_ISLA - 16)
+        self.conv = Conversacion(self.raiz, URL, self.mostrar, self.esconder, abajo - arriba - DEBAJO_ISLA - 16, self.prefs)
+        self.isla.voz = lambda: (None if self.conv.estado == "espera" else self.conv.estado, bool(self.conv.oido and self.conv.oido.siempre))
+        if self.prefs["oido"]:
+            self.conv.atender_nombre(True)
+        self.raiz.after(5000, self.cuidar_oido)
         self.raiz.after(400, self.vigilar)
         threading.Thread(target=cuidar_nucleo, daemon=True).start()
         threading.Thread(target=self.consultar, daemon=True).start()
 
     def menu(self, e):
         m = tk.Menu(self.raiz, tearoff=0, bd=0, font=("Segoe UI", 10))
-        m.add_command(label=("✓  " if self.prefs["fijo"] else "     ") + "Dejar la conversación abierta", command=self.alternar_fijo)
+        m.add_command(label=("✓  " if self.prefs["fijo"] else "     ") + "Dejar la conversación abierta", command=lambda: self.alternar_pref("fijo"))
+        m.add_command(label=("✓  " if self.prefs["oido"] else "     ") + "Atender a «Oye Jarvis»", command=self.alternar_oido)
+        m.add_command(label=("✓  " if self.prefs["seguir"] else "     ") + "Seguir escuchando tras responder", command=lambda: self.alternar_pref("seguir"))
         m.add_command(label="     Listas y diagramas guardados", command=lambda: (self.mostrar(), self.conv.abrir_guardado()))
         m.add_command(label="     Todo lo que sabe hacer", command=lambda: (self.mostrar(), self.conv.abrir_visor("Todo lo que sabe hacer", URL + "/mas")))
         m.add_command(label="     App para el celular (QR)", command=lambda: (self.mostrar(), self.conv.mostrar_qr()))
@@ -134,8 +140,25 @@ class Lateral:
         m.add_command(label="     Salir de JARVIS", command=self.salir)
         m.tk_popup(e.x_root, e.y_root)
 
-    def alternar_fijo(self):
-        self.prefs["fijo"] = not self.prefs["fijo"]
+    def cuidar_oido(self):
+        if self.conv.oido:
+            self.conv.mic.revisar()
+        self.raiz.after(5000, self.cuidar_oido)
+
+    def alternar_oido(self):
+        si = not self.prefs["oido"]
+        if not self.conv.atender_nombre(si):
+            self.mostrar()
+            self.conv.escribir("No pude: faltan los modelos (scripts\\descargar_oido.ps1) o el micrófono.", "nota")
+            si = False
+        elif si:
+            self.mostrar()
+            self.conv.escribir("Ya te escucho: di «Oye Jarvis» cuando quieras. Se decide en este PC, nada sale a internet hasta que me llamas. "
+                               "Se apaga en este mismo menú.", "aviso")
+        self.alternar_pref("oido", si)
+
+    def alternar_pref(self, cual: str, valor: bool | None = None):
+        self.prefs[cual] = not self.prefs[cual] if valor is None else valor
         try:
             PREFS.parent.mkdir(parents=True, exist_ok=True)
             PREFS.write_text(json.dumps(self.prefs), encoding="utf-8")

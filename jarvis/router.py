@@ -722,15 +722,15 @@ class Router:
         self._avisar()
         return sorted(resultados, key=lambda x: (not x["ok"], x["nombre"]))
 
-    async def transcribir(self, audio: bytes, nombre: str = "audio.webm") -> str:
-        """Voz a texto con Whisper gratis (Groq), rotando llaves."""
+    async def transcribir(self, audio: bytes, nombre: str = "audio.webm", pista: str = "") -> str:
+        """Voz a texto con Whisper gratis (Groq), rotando llaves. pista: nombres y términos que debe escribir bien."""
         for prov in CATALOGO:
             if not prov.get("stt"):
                 continue
             for llave in config.env_lista(prov["llave"]):
                 try:
                     r = await self.cliente.post(f"{prov['base']}/audio/transcriptions", headers={"Authorization": f"Bearer {llave}"},
-                                                data={"model": prov["stt"], "language": "es", "response_format": "json"},
+                                                data={"model": prov["stt"], "language": "es", "response_format": "json", "prompt": pista},
                                                 files={"file": (nombre, audio)}, timeout=60)
                     if r.status_code == 200:
                         return r.json().get("text", "").strip()

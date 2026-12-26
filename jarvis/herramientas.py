@@ -167,14 +167,19 @@ ATAJOS = [
                 # «analicemos», «analicemos algo porfa»: sin tema, a abrir en blanco (con tema lo entiende la IA)
                 r"|^\W*(jarvis\W+)?(analicemos|analizemos|pensemos)(\s+(algo|un\s+rato|porfa|porf|por\s+favor|pues|ya|juntos))*\W*$"),
      "saca_analiticas", {}),
+    (re.compile(r"^\W*(?:jarvis\W+)?apr[eé]nde(?:te)?\s+(?:la|las|estas)\s+palabras?\W+(.{2,60}?)\W*$", re.I),
+     "vocabulario", lambda m: {"accion": "aprender", "palabras": m[1]}),
 ]
 
 
 def atajo(texto: str) -> tuple[str, dict] | None:
-    t = (texto or "").lower()
+    t = texto or ""
     if len(t) > 80:  # una frase larga ya trae contenido: mejor que la IA la entienda completa
         return None
-    return next(((nombre, dict(args)) for patron, nombre, args in ATAJOS if patron.search(t)), None)
+    for patron, nombre, args in ATAJOS:
+        if m := patron.search(t) or patron.search(t.lower()):  # primero tal cual: los nombres propios conservan sus mayúsculas
+            return nombre, args(m) if callable(args) else dict(args)
+    return None
 
 
 def relevantes(contexto: str, usadas: set | None = None) -> set:
@@ -464,7 +469,7 @@ async def calcular(ctx, expresion):
 
 # ======================= memoria =======================
 
-@herramienta("recordar", "Guarda un dato duradero sobre el usuario o algo que pidió recordar.",
+@herramienta("recordar", "Guarda un dato duradero sobre el usuario o algo que pidió recordar. No para «aprende la palabra X» (vocabulario).",
              {"dato": P("string", "El dato, en tercera persona y autocontenido")}, ["dato"])
 async def recordar(ctx, dato):
     parecidos = [h for h in ctx.memoria.sobre(dato) if h["texto"] != dato.strip()]
@@ -503,7 +508,7 @@ async def olvidar(ctx, tema=None, ids=None):
 
 # ======================= recordatorios =======================
 
-@herramienta("crear_recordatorio", "Programa un recordatorio o temporizador. Avisa por voz en pantalla y al teléfono.",
+@herramienta("crear_recordatorio", "Programa un recordatorio de algo («recuérdame sacar la basura en 2 horas»). Avisa en pantalla y al teléfono.",
              {"texto": P("string", "Qué recordar"), "en_minutos": P("number", "Dentro de cuántos minutos"),
               "fecha_hora": P("string", "Momento exacto ISO local (AAAA-MM-DDTHH:MM) si no se usa en_minutos")}, ["texto"])
 async def crear_recordatorio(ctx, texto, en_minutos=None, fecha_hora=None):

@@ -25,7 +25,7 @@ SECRETOS = {"clave.txt", "pases.json", "vapid_privada.pem", "push.json"}
 
 def _entra(relativa: Path) -> bool:
     return (relativa.parts[0] not in SIN_COPIA and relativa.parts[:2] != ("mejoras", "arbol") and relativa.name not in SECRETOS
-            and relativa.suffix not in (".log", ".tmp", ".db-wal", ".db-shm", ".db-journal"))
+            and relativa.suffix not in (".log", ".tmp", ".onnx", ".db-wal", ".db-shm", ".db-journal"))
 
 
 def crear(datos: Path | None = None, destino: Path | None = None, prefijo: str = "respaldo") -> Path:

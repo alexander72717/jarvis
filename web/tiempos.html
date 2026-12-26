@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#131313">
+<title>JARVIS · Temporizadores</title>
+<link rel="icon" href="/static/jarvis.png">
+<link rel="stylesheet" href="/static/pagina.css">
+<style>
+.reloj { font-size: 40px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.tarjeta .barra { margin: 10px 0 12px; }
+</style>
+</head>
+<body><main><h1>Temporizadores</h1>
+<div id="lista" aria-live="off"></div><p class="vacio" id="vacio" hidden>No hay ninguno en marcha.</p>
+<h2>Empezar uno</h2>
+<div class="fila" id="rapidos"></div>
+<form id="otro" class="fila" style="margin-top:8px">
+  <input class="crece" id="nombre" maxlength="60" placeholder="¿Para qué? (opcional)" aria-label="Para qué es">
+  <input id="minutos" type="number" min="0.1" max="1440" step="any" value="10" aria-label="Minutos" style="width:92px"><span class="tenue">min</span>
+  <button class="si">Empezar</button>
+</form>
+<p id="error" class="tenue" role="alert"></p></main>
+<script>
+"use strict";
+const $ = (s) => document.querySelector(s);
+const crea = (tag, clase, texto) => { const e = document.createElement(tag); if (clase) e.className = clase; if (texto != null) e.textContent = texto; return e; };
+let desfase = 0, tiempos = [], firma = "";
+const queda = (t) => {
+  const ahora = Date.now() / 1000 + desfase;
+  if (t.pausado) return t.resto;
+  return t.tipo === "cronometro" ? ahora - t.inicio : Math.max(0, t.fin - ahora);
+};
+function reloj(s, sube) {
+  s = Math.max(0, sube ? Math.floor(s) : Math.ceil(s));
+  const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), dos = (n) => String(n).padStart(2, "0");
+  return h ? `${h}:${dos(m)}:${dos(s % 60)}` : `${m}:${dos(s % 60)}`;
+}
+async function mandar(ruta, datos) {
+  $("#error").textContent = "";
+  try {
+    const r = await fetch(ruta, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(datos) });
+    if (!r.ok) $("#error").textContent = (await r.json()).error || "No se pudo.";
+  } catch { $("#error").textContent = "Sin conexión con JARVIS."; }
+  await cargar();
+}
+function pintar() {
+  const nueva = JSON.stringify(tiempos.map((t) => [t.id, t.pausado, t.fase, t.ronda]));
+  $("#vacio").hidden = tiempos.length > 0;
+  if (nueva !== firma) {  // los botones solo se rehacen si algo cambió: así un toque no se pierde
+    firma = nueva;
+    $("#lista").replaceChildren(...tiempos.map((t) => {
+      const c = crea("div", "tarjeta"), fila = crea("div", "fila");
+      const tipo = { cuenta: "Temporizador", cronometro: "Cronómetro" }[t.tipo] || (t.fase === "estudio" ? `Estudio · ronda ${t.ronda} de ${t.rondas}` : `Descanso · va la ${t.ronda} de ${t.rondas}`);
+      c.append(crea("small", "", t.nombre ? `${t.nombre} · ${tipo}` : tipo), crea("div", "reloj"));
+      if (t.tipo !== "cronometro") { const b = crea("div", "barra"); b.append(crea("i")); c.append(b); }
+      const boton = (texto, accion, minutos) => { const b = crea("button", "", texto); b.onclick = () => mandar(`/api/tiempos/${t.id}`, { accion, minutos }); fila.append(b); };
+      boton(t.pausado ? "Seguir" : "Pausar", t.pausado ? "seguir" : "pausar");
+      if (t.tipo !== "cronometro") boton("+1 min", "sumar", 1);
+      if (t.tipo === "pomodoro") boton("Saltar", "saltar");
+      boton(t.tipo === "cronometro" ? "Terminar" : "Cancelar", "cancelar");
+      c.append(fila); c.style.setProperty("margin-top", "8px");
+      return c;
+    }));
+  }
+  tiempos.forEach((t, i) => {
+    const c = $("#lista").children[i], s = queda(t), barra = c.querySelector(".barra i");
+    c.querySelector(".reloj").textContent = reloj(s, t.tipo === "cronometro");
+    if (barra) barra.style.width = `${Math.min(100, 100 * s / t.dura)}%`;
+  });
+}
+async function cargar() {
+  try {
+    const d = await (await fetch("/api/tiempos")).json();
+    desfase = d.ahora - Date.now() / 1000; tiempos = d.tiempos; pintar();
+  } catch { $("#error").textContent = "Sin conexión con JARVIS."; }
+}
+for (const [texto, datos] of [["5 min", { minutos: 5 }], ["10 min", { minutos: 10 }], ["25 min", { minutos: 25 }], ["Pomodoro", { tipo: "pomodoro" }], ["Cronómetro", { tipo: "cronometro" }]]) {
+  const b = crea("button", "", texto); b.onclick = () => mandar("/api/tiempos", { ...datos, nombre: $("#nombre").value }); $("#rapidos").append(b);
+}
+$("#otro").onsubmit = (e) => { e.preventDefault(); mandar("/api/tiempos", { minutos: +$("#minutos").value, nombre: $("#nombre").value }); };
+cargar(); setInterval(cargar, 3000); setInterval(pintar, 250);
+</script></body></html>

@@ -84,7 +84,7 @@ async def main():
     finally:
         del herramientas.HERRAMIENTAS["prueba_extra"]
     for p in extras.paginas():
-        assert p["titulo"] and p["que"] and p.get("ruta", "/").startswith("/"), p
+        assert p["titulo"] and p["que"] and p.get("ruta", "/")[:1] in ("", "/"), p
     print(f"✓ {len(extras.MODULOS)} funciones sueltas cargadas y sus palabras clave")
 
 

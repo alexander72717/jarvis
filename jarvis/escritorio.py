@@ -1,6 +1,7 @@
 """Atajos del PC: portapapeles con memoria y teclas globales para explicar y dictar.
 
 Win+Shift+J explica el texto seleccionado en cualquier programa. Win+Shift+K dicta en el programa que esté en primer plano.
+Win+Shift+E cambia lo seleccionado según lo que digas. Win+Shift+O copia el texto de cualquier parte de la pantalla.
 El historial del portapapeles vive solo en la RAM y no guarda lo que parece una contraseña o una llave.
 """
 import asyncio
@@ -20,7 +21,8 @@ HISTORIAL: deque = deque(maxlen=50)
 MAXIMO_TEXTO = 2000
 PREFIJOS = re.compile(r"^(sk-|gsk_|ghp_|gho_|github_pat_|AIza|tskey-|xox[bp]-|AKIA|Bearer\s)")
 MOD_ALT, MOD_CTRL, MOD_SHIFT, MOD_WIN, MOD_SIN_REPETIR = 1, 2, 4, 8, 0x4000
-VK_J, VK_K, VK_C, VK_CONTROL, VK_SHIFT, VK_LWIN, VK_RWIN = 0x4A, 0x4B, 0x43, 0x11, 0x10, 0x5B, 0x5C
+ATAJOS = {"J": "explica", "K": "dicta", "E": "cambia lo seleccionado", "O": "copia texto de la pantalla"}
+VK_C, VK_CONTROL, VK_SHIFT, VK_LWIN, VK_RWIN = 0x43, 0x11, 0x10, 0x5B, 0x5C
 WM_HOTKEY = 0x312
 CF_UNICODETEXT = 13
 
@@ -149,28 +151,30 @@ def _ver_error(tarea):
         log.error("el atajo falló: %r", tarea.exception())
 
 
-def _teclas(loop, explicar, dictar, parar: threading.Event):
+def _teclas(loop, acciones: dict, parar: threading.Event):
     u = ctypes.windll.user32
     mod = MOD_WIN | MOD_SHIFT | MOD_SIN_REPETIR
-    if not (u.RegisterHotKey(None, 1, mod, VK_J) and u.RegisterHotKey(None, 2, mod, VK_K)):
-        log.warning("no pude registrar Win+Shift+J o Win+Shift+K (¿otro programa las usa?)")
-    log.info("atajos listos: Win+Shift+J explica, Win+Shift+K dicta")
+    for letra in acciones:
+        if u.RegisterHotKey(None, ord(letra), mod, ord(letra)):
+            log.info("atajo listo: Win+Shift+%s %s", letra, ATAJOS[letra])
+        else:
+            log.warning("no pude registrar Win+Shift+%s (¿otro programa la usa?)", letra)
     m = wintypes.MSG()
     while not parar.is_set() and u.GetMessageW(ctypes.byref(m), None, 0, 0) > 0:
         if m.message == WM_HOTKEY:
-            log.info("atajo %s pulsado", m.wParam)
-            tarea = asyncio.run_coroutine_threadsafe(explicar() if m.wParam == 1 else dictar(), loop)
+            log.info("atajo %s pulsado", chr(m.wParam))
+            tarea = asyncio.run_coroutine_threadsafe(acciones[chr(m.wParam)](), loop)
             tarea.add_done_callback(_ver_error)
 
 
-async def escuchar(explicar, dictar):
-    """Arranca los hilos del PC y se queda esperando hasta que JARVIS se apague."""
+async def escuchar(acciones: dict):
+    """acciones: letra del atajo -> función. Arranca los hilos del PC y se queda esperando hasta que JARVIS se apague."""
     if not config.ES_WINDOWS:
         return
     parar = threading.Event()
     loop = asyncio.get_running_loop()
     threading.Thread(target=_vigilar_portapapeles, args=(parar,), daemon=True).start()
-    threading.Thread(target=_teclas, args=(loop, explicar, dictar, parar), daemon=True).start()
+    threading.Thread(target=_teclas, args=(loop, acciones, parar), daemon=True).start()
     try:
         await asyncio.Event().wait()
     finally:

@@ -89,13 +89,25 @@ def faltan(ts: float, ahora: float) -> str:
     return f"en {m} min" if m < 60 else f"en {m // 60} h {m % 60:02d}" if m % 60 else f"en {m // 60} h"
 
 
+def reloj(t: dict, ahora: float) -> str:
+    """Lo que falta (o lo que lleva el cronómetro), calculado aquí: cuenta segundo a segundo sin preguntarle a nadie."""
+    sube = t["tipo"] == "cronometro"
+    s = t["resto"] if t["pausado"] else (ahora - t["inicio"] if sube else t["fin"] - ahora)
+    s = max(0, math.floor(s) if sube else math.ceil(s))
+    return f"{s // 3600}:{s % 3600 // 60:02}:{s % 60:02}" if s >= 3600 else f"{s // 60}:{s % 60:02}"
+
+
 def contenido(d: dict, ahora: float) -> dict:
-    """Qué muestra la isla, por prioridad: aviso, JARVIS escuchando, música, lo que viene en menos de una hora."""
+    """Qué muestra la isla, por prioridad: aviso, JARVIS escuchando, un tiempo corriendo, música, lo que viene en menos de una hora."""
     agenda = (d.get("agenda") or {}).get("proxima")
     if d.get("aviso"):
         return {"tipo": "aviso", "texto": d["aviso"]}
     if d.get("jarvis"):
-        return {"tipo": "jarvis", "texto": "JARVIS"}
+        return {"tipo": "jarvis", "texto": {"escuchando": "Te escucho…", "pensando": "Pensando…"}.get(d["jarvis"], "JARVIS")}
+    if d.get("tiempo"):
+        t = d["tiempo"]
+        nombre = "Descanso" if t["fase"] == "descanso" else t["nombre"] or ("Estudio" if t["fase"] else "")
+        return {"tipo": "tiempo", "texto": reloj(t, ahora) + (f"  {nombre}" if nombre else "")}
     if d.get("musica"):
         m = d["musica"]
         return {"tipo": "musica", "texto": m["titulo"] + (f" · {m['artista']}" if m["artista"] else "")}
@@ -109,6 +121,8 @@ class Isla:
     def __init__(self, raiz: tk.Tk, url: str, alternar, menu):
         self.url, self.alternar = url, alternar
         self.datos: dict = {}
+        self.voz = lambda: (None, False)  # (qué hace JARVIS ahora mismo, si atiende a su nombre): lo sabe la conversación
+        self.atiende = False
         self.vista = None
         self.expandida = False
         self.oculta = True
@@ -152,9 +166,12 @@ class Isla:
             time.sleep(1.5)
 
     def musica(self, accion: str):
+        self.mandar("/api/isla/musica", {"accion": accion})
+
+    def mandar(self, ruta: str, datos: dict):
         def mandar():
             try:
-                pedido = urllib.request.Request(self.url + "/api/isla/musica", data=json.dumps({"accion": accion}).encode(),
+                pedido = urllib.request.Request(self.url + ruta, data=json.dumps(datos).encode(),
                                                 headers={"Content-Type": "application/json"}, method="POST")
                 urllib.request.urlopen(pedido, timeout=4).close()
             except OSError:
@@ -241,6 +258,12 @@ class Isla:
             if accion in etiquetas:
                 self.musica(accion)
                 return
+        t = self.datos.get("tiempo")
+        for accion in ("t_pausa", "t_sumar", "t_cancelar"):
+            if accion in etiquetas and t:
+                hacer = {"t_pausa": "seguir" if t["pausado"] else "pausar", "t_sumar": "sumar", "t_cancelar": "cancelar"}[accion]
+                self.mandar(f"/api/tiempos/{t['id']}", {"accion": hacer})
+                return
         self.alternar()
 
     def color(self) -> str:
@@ -259,10 +282,12 @@ class Isla:
             return 56 * e, 36 * e
         if not self.expandida:
             ancho = min(self.f_texto.measure(self.vista["texto"]), round(300 * e))
-            return 14 * e + 22 * e + 10 * e + ancho + (28 * e if self.vista["tipo"] in ("musica", "jarvis") else 0) + 14 * e, 36 * e
+            return 14 * e + 22 * e + 10 * e + ancho + (28 * e if self.vista["tipo"] in ("musica", "jarvis") else 0) + (22 if self.atiende else 14) * e, 36 * e
         alto = 98 * e if self.datos.get("musica") else 70 * e
         if self.datos.get("musica") and self._linea_agenda():
             alto += 24 * e
+        if self.datos.get("tiempo"):
+            alto += 44 * e
         return 400 * e, alto
 
     def _linea_agenda(self) -> str | None:
@@ -287,7 +312,8 @@ class Isla:
 
     def _latir(self) -> int:
         ahora = time.time()
-        self.vista = None if pantalla_ocupada() else contenido(self.datos, ahora)
+        estado, self.atiende = self.voz()
+        self.vista = None if pantalla_ocupada() else contenido({**self.datos, "jarvis": estado or self.datos.get("jarvis")}, ahora)
         if not self.vista:
             self.expandida = False
             if not self.oculta:
@@ -326,7 +352,7 @@ class Isla:
         c, p, e = self.c, self.p, self.e
         m = self.datos.get("musica") or {}
         firma = (w, h, self.expandida, self.vista["tipo"], self.vista["texto"], m.get("sonando"), self.portada_clave,
-                 self._linea_agenda(), self.datos.get("aviso"))
+                 self._linea_agenda(), self.datos.get("aviso"), self.atiende, reloj(self.datos["tiempo"], ahora) if self.datos.get("tiempo") else None)
         if firma == getattr(self, "_firma", None) and self.vista["tipo"] != "jarvis":
             self._mover_barras(ahora)  # nada más cambió: solo se mueve el ecualizador
             return
@@ -341,21 +367,58 @@ class Isla:
         x = 14 * e
         tipo = self.vista["tipo"]
         if tipo == "reposo":
-            return self._orbe(w / 2, cy, 0)  # quieta: en reposo no gasta nada
+            self._orbe(w / 2, cy, 0)  # quieta: en reposo no gasta nada
+            return self._punto(w, cy)
         if tipo == "musica" and self.portada_chica:
             c.create_image(x, cy, image=self.portada_chica, anchor="w")
         elif tipo == "jarvis":
             self._orbe(x + 11 * e, cy, ahora)
+        elif tipo == "tiempo":
+            self._anillo(x + 11 * e, cy, 9 * e, self.datos["tiempo"], ahora)
         else:
             icono = {"aviso": "aviso", "agenda": "agenda", "musica": "musica"}[tipo]
             c.create_text(x + 11 * e, cy, text=ICONO[icono], font=self.f_icono, fill=p["tinte"] if tipo != "aviso" else p["texto"])
         x += 32 * e
+        w -= 8 * e if self.atiende else 0
         espacio = w - x - 14 * e - (28 * e if tipo in ("musica", "jarvis") else 0)
         c.create_text(x, cy, text=self._cortar(self.vista["texto"], self.f_texto, espacio), font=self.f_texto, fill=p["texto"], anchor="w")
         if tipo == "musica":
             self._barras(w - 14 * e - 16 * e, cy, (self.datos.get("musica") or {}).get("sonando"), ahora)
         elif tipo == "jarvis":
             self._barras(w - 14 * e - 16 * e, cy, True, ahora, p["tinte"])
+        self._punto(w + 8 * e, cy)
+
+    def _punto(self, w, cy):
+        """Micrófono atendiendo a «Oye Jarvis»: siempre a la vista que está abierto."""
+        if self.atiende:
+            r, e = 2.5 * self.e, self.e
+            self.c.create_oval(w - 8 * e - r, cy - r, w - 8 * e + r, cy + r, fill="#e0a45c", outline="")
+
+    def _anillo(self, cx, cy, r, t, ahora):
+        """Cuánto queda, como un anillo que se vacía."""
+        c, e = self.c, self.e
+        c.create_oval(cx - r, cy - r, cx + r, cy + r, outline=self.p["boton"], width=3 * e)
+        resto = t["resto"] if t["pausado"] else t["fin"] - ahora
+        parte = 1 if t["tipo"] == "cronometro" else max(0.0, min(1.0, resto / max(1, t["dura"])))
+        if parte > 0:
+            c.create_arc(cx - r, cy - r, cx + r, cy + r, start=90, extent=min(359.9, 360 * parte), style="arc", width=3 * e,
+                         outline=self.p["sub"] if t["pausado"] else self.color())
+
+    def _fila_tiempo(self, w, y, ahora):
+        t, c, p, e = self.datos["tiempo"], self.c, self.p, self.e
+        self._anillo(32 * e, y, 11 * e, t, ahora)
+        c.create_text(54 * e, y, text=reloj(t, ahora), font=self.f_titulo, fill=p["texto"], anchor="w")
+        que = {"estudio": f"Estudio {t['ronda']} de {t['rondas']}", "descanso": "Descanso"}.get(t["fase"], "")
+        detalle = " · ".join(x for x in (t["nombre"], que, f"y {t['mas']} más" if t["mas"] else "") if x)
+        x = 54 * e + self.f_titulo.measure("00:00:00" if t["dura"] >= 3600 else "00:00") + 12 * e
+        c.create_text(x, y, text=self._cortar(detalle, self.f_sub, w - x - 128 * e), font=self.f_sub, fill=p["sub"], anchor="w")
+        for i, (accion, texto, fuente) in enumerate((("t_pausa", ICONO["reproducir" if t["pausado"] else "pausa"], self.f_icono),
+                                                    ("t_sumar", "+1", self.f_sub), ("t_cancelar", "✕", self.f_sub))):
+            if accion == "t_sumar" and t["tipo"] == "cronometro":
+                continue
+            bx = w - 104 * e + i * 36 * e
+            c.create_oval(bx - 14 * e, y - 14 * e, bx + 14 * e, y + 14 * e, fill=p["boton"], outline="", tags=(accion,))
+            c.create_text(bx, y, text=texto, font=fuente, fill=p["texto"], tags=(accion,))
 
     def dibujar_grande(self, w: int, h: int, ahora: float):
         c, p, e = self.c, self.p, self.e
@@ -386,6 +449,8 @@ class Isla:
             y_extra = 98 * e
         linea = self._linea_agenda()
         aviso = self.datos.get("aviso")
+        if self.datos.get("tiempo"):
+            self._fila_tiempo(w, h - 26 * e, ahora)
         if not m:  # sin música: el día en grande
             titulo = "Aviso de JARVIS" if aviso else ("JARVIS" if self.datos.get("jarvis") else "Tu día")
             c.create_text(18 * e, 22 * e, text=titulo, font=self.f_titulo, fill=p["texto"], anchor="w")

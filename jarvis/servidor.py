@@ -16,7 +16,7 @@ from fastapi import Body, FastAPI, File, Form, Request, UploadFile, WebSocket, W
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import audifonos, config, extras, herramientas, isla, voz
+from . import audifonos, config, extras, herramientas, isla, pluma, voz
 from .agente import Agente
 from .memoria import Memoria
 from .proveedores import CATALOGO
@@ -195,6 +195,17 @@ async def dictar_aqui():
     await _a_la_pantalla({"type": "dictar"})
 
 
+async def editar_aqui():
+    """Win+Shift+E: guarda lo seleccionado y escucha qué hacerle; el resultado lo reemplaza en el mismo sitio."""
+    await asyncio.to_thread(pluma.tomar)
+    await _a_la_pantalla({"type": "dictar", "para": "editar"})
+
+
+async def copiar_de_pantalla():
+    """Win+Shift+O: se marca un rectángulo y su texto queda copiado (imágenes, videos, programas que no dejan copiar)."""
+    await _a_la_pantalla({"type": "recortar"})
+
+
 async def tecla_pulsada():
     """Tecla rombo: trae la ventana grande; si no está pero sí la pestaña del borde, desliza el panel lateral;
     si no hay ninguna, abre la ventana grande. Una vez visible, escucha (o calla)."""
@@ -358,7 +369,7 @@ async def vida(app):
 
         enfoque.AVISAR = avisar_pantallas
         tareas.append(asyncio.create_task(enfoque.vigilar()))
-        tareas.append(asyncio.create_task(escritorio.escuchar(explicar_seleccion, dictar_aqui)))
+        tareas.append(asyncio.create_task(escritorio.escuchar({"J": explicar_seleccion, "K": dictar_aqui, "E": editar_aqui, "O": copiar_de_pantalla})))
         from . import mejora
 
         tareas.append(asyncio.create_task(mejora.vigilar(memoria)))
@@ -583,7 +594,7 @@ async def voces():
 @app.post("/api/stt")
 async def stt(audio: UploadFile = File(...)):
     try:
-        return {"texto": await router.transcribir(await audio.read(), audio.filename or "audio.webm")}
+        return {"texto": await router.transcribir(await audio.read(), audio.filename or "audio.webm", pluma.pista())}
     except SinProveedores as e:
         return JSONResponse({"error": str(e)}, 503)
 
@@ -857,7 +868,8 @@ async def estado_isla():
         log.debug("isla: música: %s", e)
         sonando, habla = None, False
     return {"musica": sonando, "agenda": {k: v for k, v in datos.items() if k != "aviso"},
-            "aviso": isla.aviso_reciente() or datos.get("aviso"), "jarvis": silencio.activo or habla}
+            "aviso": isla.aviso_reciente() or datos.get("aviso"), "jarvis": silencio.activo or habla,
+            "tiempo": next((m.para_isla() for m in extras.MODULOS if hasattr(m, "para_isla")), None)}
 
 
 @app.post("/api/isla/musica")
@@ -874,8 +886,17 @@ async def escribir_en_pc(request: Request, datos: dict = Body(...)):
         return JSONResponse({"ok": False}, 403)
     from . import control_remoto
 
-    await asyncio.to_thread(control_remoto.escribir, str(datos.get("texto", ""))[:4000])
+    texto = await pluma.pulir(str(datos.get("texto", ""))[:4000], completar_rapido)
+    await asyncio.to_thread(control_remoto.escribir, texto)
     return {"ok": True}
+
+
+@app.post("/api/editar")
+async def editar_en_pc(request: Request, datos: dict = Body(...)):
+    """Lo que se dijo tras Win+Shift+E. Solo desde este PC."""
+    if not _es_local(request) or not config.ES_WINDOWS:
+        return JSONResponse({"ok": False}, 403)
+    return {"ok": True, "nota": await pluma.cambiar(str(datos.get("orden", ""))[:1000], completar_rapido)}
 
 
 @app.get("/api/respaldo")
