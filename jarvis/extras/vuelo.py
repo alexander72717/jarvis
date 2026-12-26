@@ -95,10 +95,10 @@ async def pronostico(lugar: str = "", dias: int = 3, altura: float = 200, descen
     if not u or u.get("lat") is None:
         raise ValueError(f"No encontré «{lugar}»: prueba con el municipio." if lugar else "No sé dónde estás: dime el municipio.")
     r = await herramientas.http.get("https://api.open-meteo.com/v1/forecast", params={
-        "latitude": u["lat"], "longitude": u["lon"], "timezone": "auto", "forecast_days": max(1, min(int(dias), 7)), "current": "temperature_2m", "daily": "sunrise,sunset",
+        "latitude": u["lat"], "longitude": u["lon"], "timezone": "auto", "forecast_days": max(1, min(int(dias), 7)) + 1, "current": "temperature_2m", "daily": "sunrise,sunset",
         "hourly": "wind_speed_10m,wind_gusts_10m,wind_speed_80m,precipitation,precipitation_probability,cloud_cover_low,visibility,weather_code"})
     r.raise_for_status()
-    return {"lugar": ", ".join(x for x in (u.get("ciudad"), u.get("region")) if x), "altura": altura, "dias": ventanas(r.json(), altura, descenso)}
+    return {"lugar": ", ".join(x for x in (u.get("ciudad"), u.get("region")) if x), "altura": altura, "dias": ventanas(r.json(), altura, descenso)[:max(1, min(int(dias), 7))]}  # el de más: de noche, a hoy ya no le quedan horas
 
 
 def contar_ventana(p: dict) -> str:
@@ -295,8 +295,8 @@ def _leer(ruta: Path) -> tuple[str, str]:
 
 # ---------- herramientas ----------
 @herramienta("ventana_lanzamiento", "A qué horas se puede lanzar un cohete (o volar un dron) según viento, ráfagas, lluvia y nubes, y cuánto lo arrastra el viento al bajar.",
-             {"lugar": P("string", "Municipio (vacío = donde está)"), "dias": P("integer", "Cuántos días mirar, 1 a 7"), "altura": P("number", "Altura esperada en metros"),
-              "descenso": P("number", "Velocidad con paracaídas en m/s")}, ajeno=True,
+             {"lugar": P("string", "Municipio (vacío = donde está)"), "dias": P("integer", "Cuántos días mirar contando hoy, 1 a 7: para mañana, 2"), "altura": P("number", "Altura en metros, solo si la dijo"),
+              "descenso": P("number", "Velocidad con paracaídas en m/s, solo si la dijo")}, ajeno=True,
              palabras=("lanzamiento", "lanzar", "cohete", "volar el dron", "ventana de"))
 async def ventana_lanzamiento(ctx, lugar="", dias=3, altura=200, descenso=5):
     try:

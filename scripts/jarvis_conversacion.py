@@ -22,6 +22,7 @@ import time
 import tkinter as tk
 import tkinter.font as tkfont
 import traceback
+import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
@@ -644,6 +645,8 @@ class Conversacion:
             self.mostrar_qr()
         elif tipo == "_visor":
             self._incrustar(ev["hwnd"], ev["proceso"])
+        elif tipo == "_soltados":
+            self._soltados(ev)
         elif tipo == "_qr":
             if ev.get("error"):
                 self.escribir(ev["error"], "nota")
@@ -792,6 +795,42 @@ class Conversacion:
         self.t.tag_bind(etiqueta, "<Enter>", lambda _e: self.t.config(cursor="hand2"))
         self.t.tag_bind(etiqueta, "<Leave>", lambda _e: self.t.config(cursor="arrow"))
         self.escribir(texto, ("nota", etiqueta))
+
+    def soltados(self, rutas: list[str], accion: str = ""):
+        """Archivos que se soltaron en la isla: primero pregunta qué hacer; después lo hace."""
+        self.ocultar_calendario()
+        if accion:
+            self.escribir("Un momento…", "nota")
+
+        def traer():
+            try:
+                d = json.loads(self.pedir("/api/soltados", {"rutas": rutas, "accion": accion}, espera=240))
+            except urllib.error.HTTPError as e:
+                try:
+                    d = {"texto": json.loads(e.read())["error"]}
+                except (ValueError, KeyError):
+                    d = {"texto": "No pude con ese archivo."}
+            except (OSError, ValueError):
+                d = {"texto": "JARVIS no respondió: inténtalo otra vez."}
+            self.entrada_q.put({"type": "_soltados", "rutas": rutas, **d})
+        threading.Thread(target=traer, daemon=True).start()
+
+    def _soltados(self, ev: dict):
+        if "opciones" in ev:
+            if not ev["opciones"]:
+                return self.escribir(f"{ev['nombre']}: con eso no sé qué hacer.", "nota")
+            self.escribir(f"{ev['nombre']}. ¿Qué hago?", "aviso")
+            for o in ev["opciones"]:
+                self._enlace(f"   {o['texto']}", lambda a=o["accion"]: self.soltados(ev["rutas"], a))
+            return
+        self.escribir(ev["texto"], "aviso")
+        if ev.get("copiar"):
+            self.v.clipboard_clear()
+            self.v.clipboard_append(ev["copiar"])
+        if ev.get("abrir"):
+            self._enlace("   Abrirlo", lambda: os.startfile(ev["abrir"]))
+        if p := ev.get("pagina"):
+            self._enlace("   Verlo", lambda: self.abrir_visor(p["titulo"], self.url + p["ruta"]))
 
     def mostrar_qr(self):
         """Clic derecho en la isla → Conectar el celular: el QR aparece aquí mismo."""

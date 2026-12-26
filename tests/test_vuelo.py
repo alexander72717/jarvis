@@ -43,6 +43,7 @@ async def get(*_, **k):
     return R()
 herramientas.geocodificar, herramientas.http = geo, type("H", (), {"get": staticmethod(get)})
 p = asyncio.run(v.pronostico("Guatapé"))
+assert get.params["forecast_days"] == 4 and len(p["dias"]) == 3
 assert [h["hora"] for h in p["dias"][0]["horas"]] == ["15:00", "16:00", "17:00"], "ni lo que ya pasó ni la hora en que oscurece"
 assert p["dias"][1]["horas"][0]["hora"] == "07:00" and p["dias"][1]["mejores"] == "7:00 a 10:00 y 15:00 a 18:00" and p["dias"][2]["mejores"] == ""
 dice = asyncio.run(v.ventana_lanzamiento(None, "Guatapé"))

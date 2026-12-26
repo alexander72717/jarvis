@@ -117,9 +117,36 @@ def contenido(d: dict, ahora: float) -> dict:
     return {"tipo": "reposo", "texto": ""}  # nada que contar: una cápsula pequeña, siempre a mano
 
 
+def recibir_archivos(raiz: tk.Tk, donde, soltar, encima=lambda _si: None):
+    """Soltar archivos sobre «donde». Sin la librería todo sigue igual y solo falta esto."""
+    try:
+        from tkinterdnd2 import DND_FILES, TkinterDnD
+
+        if not hasattr(raiz, "TkdndVersion"):
+            TkinterDnD._require(raiz)
+        donde.drop_target_register(DND_FILES)
+    except Exception:
+        traceback.print_exc()
+        return
+
+    def cambia(si, e):
+        encima(si)
+        return e.action
+
+    def cae(e):
+        encima(False)
+        rutas = list(donde.tk.splitlist(e.data))
+        if rutas:  # fuera del arrastre: si no, el Explorador se queda esperando
+            donde.after(10, lambda: soltar(rutas))
+        return "copy"
+    donde.dnd_bind("<<DropEnter>>", lambda e: cambia(True, e))
+    donde.dnd_bind("<<DropLeave>>", lambda e: cambia(False, e))
+    donde.dnd_bind("<<Drop>>", cae)
+
+
 class Isla:
-    def __init__(self, raiz: tk.Tk, url: str, alternar, menu):
-        self.url, self.alternar = url, alternar
+    def __init__(self, raiz: tk.Tk, url: str, alternar, menu, soltar=None):
+        self.url, self.alternar, self.soltando, self.recibe = url, alternar, False, False
         self.datos: dict = {}
         self.voz = lambda: (None, False)  # (qué hace JARVIS ahora mismo, si atiende a su nombre): lo sabe la conversación
         self.atiende = False
@@ -151,6 +178,8 @@ class Isla:
         self.v.after(500, self.vigilar_raton)
         self.c.bind("<Button-1>", self.clic)
         self.c.bind("<Button-3>", menu)
+        if soltar:
+            recibir_archivos(raiz, self.c, soltar, lambda encima: setattr(self, "soltando", encima))
         self._sistema = False
         threading.Thread(target=self.consultar, daemon=True).start()
         self.v.after(500, self.latir)
@@ -224,7 +253,8 @@ class Isla:
 
     def _vigilar_raton(self):
         """Que no estorbe: si el ratón solo pasa por encima, la isla se vuelve casi transparente y deja pasar los clics a
-        lo que hay debajo; si se queda quieto encima un momento, vuelve, crece y se puede usar."""
+        lo que hay debajo; si se queda quieto encima un momento, vuelve, crece y se puede usar. Arrastrando algo, al
+        quedarse quieto vuelve sin crecer: así se le pueden soltar archivos."""
         x, y = self.v.winfo_pointerxy()
         m = round(6 * self.e)
         dentro = not self.oculta and self.v.winfo_rootx() - m <= x < self.v.winfo_rootx() + self.v.winfo_width() + m \
@@ -233,23 +263,25 @@ class Isla:
         if self._raton is None or abs(x - self._raton[0]) + abs(y - self._raton[1]) > 3 * self.e:
             self._raton, self._quieto_desde = (x, y), ahora
         if not dentro:
-            self.expandida = apartar = False
+            self.expandida = self.recibe = apartar = False
         elif self.expandida:
             apartar = False
         else:
             boton = any(user32.GetAsyncKeyState(b) & 0x8000 for b in (1, 2))  # haciendo clic o arrastrando debajo
-            self.expandida = not boton and ahora - self._quieto_desde >= QUIETO and bool(self.vista)
-            apartar = not self.expandida
-        if apartar != self.apartada:
-            self.apartada = apartar
-            hwnd = self.hwnd()
-            estilo = user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
-            estilo = (estilo | WS_EX_LAYERED | WS_EX_TRANSPARENT) if apartar else (estilo & ~WS_EX_TRANSPARENT)
-            user32.SetWindowLongW(hwnd, GWL_EXSTYLE, estilo)
-        meta = 0.12 if self.apartada else 1.0
+            quieto = ahora - self._quieto_desde >= QUIETO and bool(self.vista)
+            self.expandida = quieto and not boton
+            self.recibe = boton and (quieto or self.recibe)  # ya de vuelta, no se aparta mientras siga arrastrando encima
+            apartar = not quieto and not self.recibe
+        self.apartada = apartar
+        meta = 0.12 if apartar else 1.0
         if self.alfa != meta:
             self.alfa = meta if abs(meta - self.alfa) < 0.05 else self.alfa + (meta - self.alfa) * 0.4
             self.v.attributes("-alpha", self.alfa)
+        # después de la transparencia y mirando cómo quedó: Tk reescribe el estilo al cambiarla y se llevaba esta marca
+        hwnd = self.hwnd()
+        estilo = user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
+        if bool(estilo & WS_EX_TRANSPARENT) != apartar:
+            user32.SetWindowLongW(hwnd, GWL_EXSTYLE, estilo | WS_EX_LAYERED | WS_EX_TRANSPARENT if apartar else estilo & ~WS_EX_TRANSPARENT)
 
     def clic(self, e):
         tocado = self.c.find_withtag("current")
@@ -313,7 +345,8 @@ class Isla:
     def _latir(self) -> int:
         ahora = time.time()
         estado, self.atiende = self.voz()
-        self.vista = None if pantalla_ocupada() else contenido({**self.datos, "jarvis": estado or self.datos.get("jarvis")}, ahora)
+        self.vista = None if pantalla_ocupada() else ({"tipo": "aviso", "texto": "Suéltalo aquí"} if self.soltando
+                                                     else contenido({**self.datos, "jarvis": estado or self.datos.get("jarvis")}, ahora))
         if not self.vista:
             self.expandida = False
             if not self.oculta:

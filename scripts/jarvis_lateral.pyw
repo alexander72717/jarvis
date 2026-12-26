@@ -115,11 +115,12 @@ class Lateral:
         self.raiz = tk.Tk()
         self.raiz.withdraw()  # en pantalla solo está la isla
         from jarvis_conversacion import Conversacion
-        from jarvis_isla import Isla
+        from jarvis_isla import Isla, recibir_archivos
 
-        self.isla = Isla(self.raiz, URL, self.alternar, self.menu)
+        self.isla = Isla(self.raiz, URL, self.alternar, self.menu, lambda rutas: (self.mostrar(), self.conv.soltados(rutas)))
         _, arriba, _, abajo = area_trabajo()
         self.conv = Conversacion(self.raiz, URL, self.mostrar, self.esconder, abajo - arriba - DEBAJO_ISLA - 16, self.prefs)
+        recibir_archivos(self.raiz, self.conv.v, self.conv.soltados)  # y sobre la conversación, si está abierta
         self.isla.voz = lambda: (None if self.conv.estado == "espera" else self.conv.estado, bool(self.conv.oido and self.conv.oido.siempre))
         if self.prefs["oido"]:
             self.conv.atender_nombre(True)

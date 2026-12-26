@@ -22,7 +22,7 @@ hardware ni mueve archivos sin que se pida; los puertos seriales no se abren sol
 
 ## La isla
 - [x] 7. Temporizadores, pomodoro y cronómetro vivos
-- [ ] 8. Soltar archivos encima y elegir qué hacer
+- [x] 8. Soltar archivos encima y elegir qué hacer
 
 ## Escribir en cualquier programa
 - [x] 9. Modo comando: «hazlo más formal» sobre lo seleccionado

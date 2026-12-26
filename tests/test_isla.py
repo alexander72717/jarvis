@@ -21,6 +21,58 @@ class MemoriaFalsa:
         return self._r
 
 
+def arrastrar():
+    """Fuera de la pantalla y con un ratón de mentira: no toca nada del usuario."""
+    import tkinter as tk
+
+    class Quieta(dibujo.Isla):
+        consultar = latir = vigilar_raton = lambda self: None
+
+    class Usuario32:
+        boton = True
+
+        def __getattr__(self, nombre):
+            return (lambda _b: 0x8000 if self.boton else 0) if nombre == "GetAsyncKeyState" else getattr(real, nombre)
+    real, falso, raton, cayo = dibujo.user32, Usuario32(), [-2980, 310], []
+    raiz = tk.Tk()
+    raiz.withdraw()
+    s = Quieta(raiz, "http://x", None, None, cayo.append)
+    s.vista, s.oculta = dibujo.contenido({}, 0), False
+    s.v.geometry("56x36+-3000+300")
+    s.v.deiconify()
+    raiz.update()
+    s.v.winfo_pointerxy = lambda: tuple(raton)
+    dibujo.user32 = falso
+
+    def pasa(segundos):
+        fin = time.time() + segundos
+        while time.time() < fin:
+            s._vigilar_raton()
+            raiz.update()
+            time.sleep(0.02)
+        return bool(real.GetWindowLongW(s.hwnd(), dibujo.GWL_EXSTYLE) & dibujo.WS_EX_TRANSPARENT), s.expandida
+    try:
+        assert pasa(0.2) == (True, False), "arrastrando de paso, no estorba"
+        assert pasa(0.6) == (False, False), "quieto encima: recibe, sin crecer"
+        raton[0] += 9
+        assert pasa(0.1) == (False, False), "y no se aparta por moverse encima"
+        x, y, lista = s.c.winfo_rootx() + 20, s.c.winfo_rooty() + 10, raiz.tk.call("list", "C:/con espacio ñ.txt", "C:/otro {raro}.pdf")
+        raiz.tk.call("tkdnd::olednd::HandleDragEnter", s.c._w, ("CF_HDROP",), ("copy", "move"), (), x, y, ("CF_HDROP",), lista)
+        assert s.soltando
+        raiz.tk.call("tkdnd::olednd::HandleDrop", s.c._w, (), x, y, "CF_HDROP", lista)
+        pasa(0.1)
+        assert [r.replace("\\", "/") for r in cayo[0]] == ["C:/con espacio ñ.txt", "C:/otro {raro}.pdf"] and not s.soltando, cayo
+        falso.boton = False
+        assert pasa(0.6) == (False, True), "sin arrastrar, crece como siempre"
+        raton[0] = -100
+        assert pasa(0.1) == (False, False)
+        falso.boton, raton[0] = True, -2980
+        assert pasa(0.1) == (True, False), "la próxima vez vuelve a apartarse"
+    finally:
+        dibujo.user32 = real
+        raiz.destroy()
+
+
 def main():
     calendario.ARCHIVO = Path(tempfile.mkdtemp()) / "calendario.json"
     hoy = datetime.now().replace(hour=10, minute=0, second=0, microsecond=0)
@@ -59,6 +111,8 @@ def main():
     assert r > g + 40 and r > b + 40 and min(r, g, b) > 90, "toma el color de la portada, pero suave"
     assert dibujo.mezcla("#000000", "#ffffff", 0.5) == "#808080"
     print("✓ la isla se tiñe apenas con el color de cada portada")
+    arrastrar()
+    print("✓ se le pueden soltar archivos sin que estorbe al pasar")
     print("\nTodas las pruebas pasaron.")
 
 
