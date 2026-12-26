@@ -1,5 +1,6 @@
 """Texto a voz. La voz de siempre es una neuronal de Microsoft (edge-tts: se pide directo a su servicio, sin abrir
-ningún navegador; por defecto Alonso). Sin internet, responde Piper en este mismo PC.
+ningún navegador; por defecto Alonso). Si falla se reintenta, y si no hay internet JARVIS responde por escrito: siempre la
+misma voz, nunca otra. Piper (en este mismo PC) habla solo si es la voz elegida.
 
 Las voces de Piper son pares .onnx + .onnx.json en data/voces (por ejemplo es_MX-ald-medium, de
 huggingface.co/rhasspy/piper-voices). VOZ en el .env elige la voz: una de Microsoft («…Neural») o una de Piper.
@@ -100,13 +101,16 @@ async def sintetizar(texto: str, voz: str | None = None, velocidad: str = "+0%")
         return _cache[clave]
     datos = b""
     if es_de_microsoft(voz):
-        try:
-            datos = await asyncio.wait_for(_microsoft(texto, voz, velocidad), 15)
-        except Exception as e:  # noqa: BLE001 - sin internet: habla la voz de este PC
-            log.info("voz de Microsoft no disponible (%s): uso la local", type(e).__name__)
-    local = voz if voz in locales() else (locales() or [None])[0]
-    if not datos and local:
-        datos = await asyncio.to_thread(_piper, texto, local, velocidad_a_escala(velocidad))
+        for espera in (0.5, 1.5, 0):  # el servicio falla a veces una frase suelta: casi siempre sale al segundo intento
+            try:
+                datos = await asyncio.wait_for(_microsoft(texto, voz, velocidad), 12)
+            except Exception as e:  # noqa: BLE001
+                log.info("voz de Microsoft: %s", type(e).__name__)
+            if datos:
+                break
+            await asyncio.sleep(espera)
+    elif voz in locales():
+        datos = await asyncio.to_thread(_piper, texto, voz, velocidad_a_escala(velocidad))
     if datos:
         _cache[clave] = datos
         while len(_cache) > 200:
@@ -128,5 +132,5 @@ async def voces() -> list[dict]:
 
 def precalentar():
     """La voz local tarda unos segundos la primera vez: mejor al arrancar que cuando haga falta."""
-    if locales():
-        _piper("Listo.", locales()[0], 1.0)
+    if config.voz() in locales():
+        _piper("Listo.", config.voz(), 1.0)

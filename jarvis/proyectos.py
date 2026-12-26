@@ -80,12 +80,35 @@ def resolver(nombre: str, pendiente: str) -> str:
     if not clave:
         return f"No tengo ningún proyecto «{nombre}»."
     c = _clave(pendiente)
-    hallada = next((n for n in datos[clave]["notas"] if n["tipo"] == "pendiente" and not n["hecha"] and c in _clave(n["texto"])), None)
+    abiertos = [n for n in datos[clave]["notas"] if n["tipo"] == "pendiente" and not n["hecha"]]
+    hallada = next((n for n in abiertos if c and c in _clave(n["texto"])), None)
+    if not hallada:  # dicho con otras palabras: el que comparte más con lo que pidió, si es la mayoría
+        palabras = {p for p in c.split() if len(p) > 3}
+        comunes = [(len(palabras & set(_clave(n["texto"]).split())), i) for i, n in enumerate(abiertos)]
+        mejor = max(comunes, default=(0, 0))
+        hallada = abiertos[mejor[1]] if palabras and mejor[0] / len(palabras) > 0.5 else None
     if not hallada:
-        return f"No encontré ese pendiente en «{datos[clave]['nombre']}»."
+        return (f"No marqué nada: no encontré ese pendiente en «{datos[clave]['nombre']}». Los abiertos: "
+                + (" · ".join(n["texto"] for n in abiertos) or "ninguno") + ".")
     hallada["hecha"] = True
     _guardar(datos)
     return f"Listo, «{hallada['texto']}» quedó hecho."
+
+
+def quitar(nombre: str) -> str:
+    datos = _todos()
+    clave = buscar(nombre, datos)
+    if not clave:
+        return f"No tengo ningún proyecto «{nombre}»."
+    p = datos.pop(clave)
+    _guardar(datos)
+    return f"Quité el proyecto «{p['nombre']}» con sus {len(p['notas'])} notas."
+
+
+@herramienta("proyecto_quitar", "Quita un proyecto entero de la lista cuando ya se terminó o no lo quiere ver más.",
+             {"proyecto": P("string", "Nombre del proyecto")}, ["proyecto"], peligrosa=True)
+async def proyecto_quitar(ctx, proyecto):
+    return quitar(proyecto)
 
 
 @herramienta("proyecto_anotar", "Guarda en un proyecto una decisión, un pendiente o una nota. Úsala sola cuando en la charla se decida algo "

@@ -3,13 +3,24 @@ Ejecutar: .venv\\Scripts\\python -m tests.test_modos
 """
 import asyncio
 import tempfile
+import time
 from pathlib import Path
 
 from jarvis import modos as m
 from jarvis.herramientas import Contexto
 
 
+def caducar():
+    m.ACTIVO = Path(tempfile.mkdtemp()) / "activo.json"
+    m._guardar_activo({"nombre": "juego", "desde": time.time() - m.CADUCA - 1})
+    assert m.activo() is None
+    m._guardar_activo({"nombre": "juego", "desde": time.time()})
+    assert m.activo()["nombre"] == "juego"
+    print("✓ un modo olvidado deja de contar a las 12 horas")
+
+
 def main():
+    caducar()
     tmp = Path(tempfile.mkdtemp())
     m.ARCHIVO, m.ACTIVO = tmp / "modos.json", tmp / "activo.json"
     pasos = []

@@ -7,6 +7,7 @@ import json
 import mimetypes
 import re
 import secrets
+import threading
 import time
 from pathlib import Path
 
@@ -16,6 +17,9 @@ CARPETA = config.DATOS / "archivos"
 INDICE = CARPETA / "indice.json"
 MAXIMO = 300 * 1024 * 1024  # 300 MB por archivo
 DIAS = 7
+
+
+CANDADO = threading.RLock()  # leer, cambiar y escribir el índice, de a uno: dos envíos a la vez se borraban la entrada
 
 
 def _indice() -> dict:
@@ -36,11 +40,19 @@ def nombre_seguro(nombre: str) -> str:
 
 
 def limpiar():
-    d, ahora = _indice(), time.time()
-    for i in [i for i, a in d.items() if ahora - a["ts"] > DIAS * 86400]:
-        (CARPETA / i).unlink(missing_ok=True)
-        del d[i]
-    _guardar_indice(d)
+    with CANDADO:
+        d, ahora = _indice(), time.time()
+        for i in [i for i, a in d.items() if ahora - a["ts"] > DIAS * 86400]:
+            (CARPETA / i).unlink(missing_ok=True)
+            del d[i]
+        _guardar_indice(d)
+
+
+def _anotar(datos: dict):
+    with CANDADO:
+        d = _indice()
+        d[datos["id"]] = datos
+        _guardar_indice(d)
 
 
 async def guardar(subida, origen: str) -> dict:
@@ -60,9 +72,7 @@ async def guardar(subida, origen: str) -> dict:
     nombre = nombre_seguro(subida.filename)
     datos = {"id": ident, "nombre": nombre, "tamano": total, "origen": origen, "ts": time.time(),
              "tipo": subida.content_type or mimetypes.guess_type(nombre)[0] or "application/octet-stream"}
-    d = _indice()
-    d[ident] = datos
-    _guardar_indice(d)
+    _anotar(datos)
     return publico(datos)
 
 
@@ -77,9 +87,7 @@ def guardar_ruta(ruta: Path, origen: str) -> dict:
     nombre = nombre_seguro(ruta.name)
     datos = {"id": ident, "nombre": nombre, "tamano": ruta.stat().st_size, "origen": origen, "ts": time.time(),
              "tipo": mimetypes.guess_type(nombre)[0] or "application/octet-stream"}
-    d = _indice()
-    d[ident] = datos
-    _guardar_indice(d)
+    _anotar(datos)
     return publico(datos)
 
 

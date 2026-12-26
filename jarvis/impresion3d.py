@@ -725,7 +725,7 @@ def _texto_plan(plan, stls, imps, pedido) -> str:
 
 def _imprimir(a: dict) -> str:
     plan = ESTADO.get("plan")
-    if not a.get("pendientes") or not plan:
+    if _sin_tildes(str(a.get("pendientes") or "no")) in ("no", "false") or not plan:
         plan = _planear(a)
     else:  # reparte los platos que quedaron en espera entre las impresoras que se liberaron
         modelo_cama = "A1"
@@ -740,6 +740,7 @@ def _imprimir(a: dict) -> str:
                 plato.update(impresora=imp, casilla=casilla)
                 plato.update(_laminar_plato(carpeta, stls, plato["piezas"], imp["modelo"] or modelo_cama, plan["cambios"],
                                             plan["material"], plan["orientar"], plato["n"]))
+    plan["confirmado"] = True  # desde aquí la cola puede seguir sola; un plan que solo se miró, nunca
     enviados, errores = [], []
     for plato in plan["platos"]:
         if not plato["impresora"] or plato.get("enviado"):
@@ -972,6 +973,9 @@ def _controlar(impresora: str, accion: str) -> str:
     fila = next((f for f in filas if clave and clave in f["clave"]), None)
     if not fila:
         return f"«{impresora}» no está en la vista de varios dispositivos. Veo: " + ", ".join(f["nombre"] for f in filas)
+    pausada = "pausa" in fila["estado"].lower()  # pausar y reanudar son el mismo botón: sin mirar, haría lo contrario
+    if (accion == "pausar" and pausada) or (accion == "reanudar" and not pausada):
+        return f"{fila['nombre']} está «{fila['estado'] or 'sin estado'}»: no toqué nada."
     _detalle(fila)
     ven = _ventana_vigia()
     ven.SetActive()  # los diálogos de confirmación de Bambu solo responden con la ventana al frente
@@ -1075,7 +1079,9 @@ async def _vigilar_camaras(avisar):
         if t["sospechas"] >= 2:
             t["aviso_camara"] = True
             await avisar(f"⚠ La cámara de {t['impresora']} muestra un posible fallo: {r.get('veo')} No la toqué; revísala o dime si la cancelo.")
-    _guardar_trabajos(trabajos)
+    # mirar las cámaras tarda: mientras tanto pudieron enviarse o cancelarse platos, y esa lista es la que vale
+    vistos = {(t["impresora"], t["plato"], t["desde"]): t for t in trabajos}
+    _guardar_trabajos([vistos.get((t["impresora"], t["plato"], t["desde"]), t) for t in _trabajos()])
 
 
 def _revisar() -> tuple[list[str], str]:
@@ -1113,7 +1119,7 @@ def _revisar() -> tuple[list[str], str]:
 def _cola() -> list[str]:
     """Manda los platos en espera del último plan a las impresoras que se liberaron."""
     plan = ESTADO.get("plan")
-    if not plan or not any(not p["impresora"] and not p.get("enviado") for p in plan["platos"]):
+    if not plan or not plan.get("confirmado") or not any(not p["impresora"] and not p.get("enviado") for p in plan["platos"]):
         return []
     res = _imprimir({"pendientes": "si"})
     return [f"🖨 Cola de impresión: {res}"] if res.startswith("Enviado") else []
@@ -1216,8 +1222,8 @@ async def modelo_3d_abrir(ctx, archivo):
 
     await enviar_archivo(ctx, str(glb))
     avisos = (" " + " ".join(modelo.avisos)) if modelo.avisos else ""
-    return (f"Abrí {modelo.ruta.name}: {len(modelo.piezas)} pieza(s) en {len(modelo.grupos)} grupo(s). El visor 3D ya está en las "
-            f"pantallas del usuario (puede girarlo, elegir piezas, copias y ajustes y pulsar Imprimir).{avisos}\nPiezas:\n{modelo.resumen()}\n"
+    return (f"Abrí {modelo.ruta.name}: {len(modelo.piezas)} pieza(s) en {len(modelo.grupos)} grupo(s). En el celular ya está el visor 3D "
+            f"(puede girarlo, elegir piezas, copias y ajustes y pulsar Imprimir); en el PC no se ve: para verlo aquí, abrir_en_bambu.{avisos}\nPiezas:\n{modelo.resumen()}\n"
             "Si el usuario lo pide por voz: impresion_3d_planear para ver platos y tiempos, imprimir_3d para enviarlo.")
 
 

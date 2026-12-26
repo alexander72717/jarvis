@@ -69,11 +69,16 @@ def _escribir(modos: dict):
     tmp.replace(ARCHIVO)
 
 
+CADUCA = 12 * 3600
+
+
 def activo() -> dict | None:
     try:
-        return json.loads(ACTIVO.read_text(encoding="utf-8"))
+        a = json.loads(ACTIVO.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
+    # un modo puesto a mano y olvidado («juego» llevaba un mes) dejaba a JARVIS callado para siempre
+    return a if a and (a.get("auto") or time.time() - a.get("desde", 0) < CADUCA) else None
 
 
 def _guardar_activo(estado: dict | None):

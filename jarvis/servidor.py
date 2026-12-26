@@ -16,7 +16,7 @@ from fastapi import Body, FastAPI, File, Form, Request, UploadFile, WebSocket, W
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import config, herramientas, isla, voz
+from . import audifonos, config, herramientas, isla, voz
 from .agente import Agente
 from .memoria import Memoria
 from .proveedores import CATALOGO
@@ -198,7 +198,7 @@ async def tecla_pulsada():
     if lateral:
         LATERAL["abrir"] += 1
     if clientes and (ventana or lateral):
-        await difundir({"type": "tecla"})
+        await _a_la_pantalla({"type": "tecla"})  # solo la de este PC: el celular también se ponía a escuchar
         return
     if lateral:
         return  # la conversación todavía se está creando: se abre igual
@@ -282,7 +282,7 @@ async def saludar_al_llegar():
     if ENLACE.conectado:
         await ENLACE.pedir("POST", "/api/resumen_ahora")
     else:
-        await resumen_en_pantallas()
+        asyncio.create_task(resumen_en_pantallas())  # sin internet reintenta un buen rato: no puede frenar a los avisos
 
 
 async def completar_rapido(mensajes: list, nivel: str = "rapido", vision: bool = False) -> str:
@@ -506,11 +506,16 @@ async def historial():
 
 
 @app.get("/api/tts")
-async def tts(texto: str, voz_id: str | None = None, velocidad: str = "+0%"):
+async def tts(request: Request, texto: str, voz_id: str | None = None, velocidad: str = "+0%"):
+    # en el PC solo se habla con audífonos puestos (el celular no pasa por aquí como local)
+    if _es_local(request) and not await asyncio.to_thread(audifonos.puestos):
+        return Response(status_code=204)
     try:
         audio = await voz.sintetizar(texto, voz_id, velocidad)
     except Exception as e:  # noqa: BLE001
         return JSONResponse({"error": str(e)}, 503)
+    if not audio:
+        return JSONResponse({"error": "sin voz: no hay internet o no había nada que decir"}, 503)
     return Response(audio, media_type=voz.tipo_de_audio(audio), headers={"Cache-Control": "max-age=3600"})
 
 

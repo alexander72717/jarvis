@@ -72,6 +72,13 @@ class Telegram:
         await self.llamar("answerCallbackQuery", json={"callback_query_id": q["id"], "text": "Autorizado" if valor == "si" else "Cancelado"})
 
     async def _mensaje(self, msg):
+        try:
+            await self._atender(msg)
+        except Exception as e:  # noqa: BLE001 - que no se quede en «escribiendo…» para siempre
+            log.warning("mensaje de telegram: %s: %s", type(e).__name__, e)
+            await self.llamar("sendMessage", json={"chat_id": msg["chat"]["id"], "text": "Algo falló y no pude responderte. Inténtalo otra vez."})
+
+    async def _atender(self, msg):
         chat, uid = msg["chat"]["id"], str(msg["from"]["id"])
         if uid not in self.permitidos:
             await self.llamar("sendMessage", json={"chat_id": chat, "text": f"Acceso denegado. Tu ID de Telegram es {uid}. Agrégalo a TELEGRAM_USUARIOS en el .env de JARVIS."})

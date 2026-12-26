@@ -45,6 +45,9 @@ def main():
         manejadores.append(logging.StreamHandler(sys.stdout))
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s", handlers=manejadores)
 
+    # Windows avisa así cada vez que un navegador cierra de golpe; no es un fallo y tapaba los de verdad
+    logging.getLogger("asyncio").addFilter(lambda r: not (r.exc_info and isinstance(r.exc_info[1], ConnectionResetError)))
+
     # Expuesto en la red sin clave = cualquiera en tu wifi podría usarlo. Generamos una.
     if config.HOST not in ("127.0.0.1", "localhost") and not config.env("JARVIS_CLAVE"):
         ruta = config.DATOS / "clave.txt"

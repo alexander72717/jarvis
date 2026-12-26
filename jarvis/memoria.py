@@ -1,13 +1,38 @@
-"""Memoria persistente en SQLite: conversaciones, hechos del usuario y recordatorios."""
+"""Memoria persistente en SQLite: conversaciones, hechos del usuario y recordatorios.
+
+Lo que se olvida pasa a la tabla «olvidados»: así JARVIS no lo vuelve a aprender solo de la conversación.
+"""
 import json
 import re
 import sqlite3
 import threading
 import time
+import unicodedata
 
 from . import config
 
 RUTA = config.DATOS / "jarvis.db"
+VACIAS = set("""que los las del por con una uno unos unas sus mis tus hay son fue ser era muy mas sin esta este esto eso esa ese para pero
+como sobre entre desde hasta cuando donde porque tiene tener cada tambien usuario dato memoria todo toda todos todas""".split())
+
+
+def normal(texto: str) -> str:
+    t = unicodedata.normalize("NFD", (texto or "").lower())
+    return "".join(c for c in t if unicodedata.category(c) != "Mn")
+
+
+def raices(texto: str) -> set[str]:
+    """Las palabras que importan de un dato (sin tildes, relleno ni el nombre del usuario, que sale en todos)."""
+    fuera = VACIAS | set(normal(config.usuario()).split())
+    return {p if p.isdigit() else p[:5] for p in re.findall(r"[a-z0-9]{3,}|\d+", normal(texto)) if p not in fuera}
+
+
+def parecido(a: str, b: str) -> float:
+    """Cuánto del dato más corto está en el otro: 1.0 si uno repite al otro con más palabras."""
+    ra, rb = raices(a), raices(b)
+    if min(len(ra), len(rb)) < 2:
+        return float(normal(a).strip(" .") == normal(b).strip(" ."))
+    return len(ra & rb) / min(len(ra), len(rb))
 
 
 class Memoria:
@@ -27,6 +52,7 @@ class Memoria:
                 CREATE TABLE IF NOT EXISTS recordatorios(
                     id INTEGER PRIMARY KEY, texto TEXT, vence REAL, hecho INTEGER DEFAULT 0,
                     canal TEXT, ts REAL);
+                CREATE TABLE IF NOT EXISTS olvidados(id INTEGER PRIMARY KEY, texto TEXT, ts REAL);
                 """
             )
             try:
@@ -57,13 +83,30 @@ class Memoria:
         # la ventana debe empezar en un mensaje del usuario (no partir una llamada a herramienta)
         while filas and filas[0]["rol"] != "user":
             filas.pop(0)
-        out = []
-        for f in filas:
+        out, abiertas = [], set()
+        for i, f in enumerate(filas):
             m = {"role": f["rol"], "content": f["contenido"] or ""}
-            if f["llamadas"]:
-                m["tool_calls"] = json.loads(f["llamadas"])
-            if f["id_llamada"]:
+            # una llamada sin su resultado (o al revés: al borrar un análisis, o si JARVIS se cerró a mitad) hace que las IAs
+            # rechacen la conversación entera: esas mitades sueltas no se mandan
+            if f["rol"] == "tool":
+                if f["id_llamada"] not in abiertas:
+                    continue
+                abiertas.discard(f["id_llamada"])
                 m["tool_call_id"] = f["id_llamada"]
+            else:
+                abiertas = set()
+            if f["llamadas"]:
+                hechas = set()
+                for g in filas[i + 1:]:
+                    if g["rol"] != "tool":
+                        break
+                    hechas.add(g["id_llamada"])
+                llamadas = [c for c in json.loads(f["llamadas"]) if c["id"] in hechas]
+                abiertas = {c["id"] for c in llamadas}
+                if llamadas:
+                    m["tool_calls"] = llamadas
+                elif not m["content"]:
+                    continue
             out.append(m)
         return out
 
@@ -90,6 +133,9 @@ class Memoria:
         texto = texto.strip()
         if not texto:
             return None
+        if tipo == "aprendido" and (any(parecido(texto, h["texto"]) >= 0.8 for h in self.hechos(1000))
+                                    or any(parecido(texto, o["texto"]) >= 0.6 for o in self._q("SELECT texto FROM olvidados").fetchall())):
+            return None  # ya se sabe (con otras palabras) o pidió olvidarlo
         try:
             cur = self._q("INSERT INTO hechos(texto, tipo, ts) VALUES(?,?,?)", (texto, tipo, time.time()), commit=True)
         except sqlite3.IntegrityError:
@@ -105,10 +151,20 @@ class Memoria:
         if self.fts:
             self._q("INSERT INTO hechos_fts(hechos_fts, rowid, texto) VALUES('delete', ?, ?)", (id_, fila["texto"]), commit=True)
         self._q("DELETE FROM hechos WHERE id=?", (id_,), commit=True)
+        self._q("INSERT INTO olvidados(texto, ts) VALUES(?,?)", (fila["texto"], time.time()), commit=True)
         return True
 
-    def hechos(self, limite=200) -> list[dict]:
-        return [dict(f) for f in self._q("SELECT id, texto, tipo, ts FROM hechos ORDER BY id DESC LIMIT ?", (limite,)).fetchall()]
+    def sobre(self, tema: str) -> list[dict]:
+        """Todos los datos que hablan de un tema («mi color favorito»), no solo el primero: suelen repetirse con otras palabras."""
+        claves = raices(tema)
+        if not claves:
+            t = normal(tema).strip()
+            return [h for h in self.hechos(1000) if t and re.search(rf"\b{re.escape(t)}\b", normal(h["texto"]))]
+        return [h for h in self.hechos(1000) if len(claves & raices(h["texto"])) / len(claves) >= 0.75]
+
+    def hechos(self, limite=200, tipo: str | None = None) -> list[dict]:
+        donde, args = ("WHERE tipo=?", (tipo, limite)) if tipo else ("", (limite,))
+        return [dict(f) for f in self._q(f"SELECT id, texto, tipo, ts FROM hechos {donde} ORDER BY id DESC LIMIT ?", args).fetchall()]
 
     def buscar(self, consulta: str, limite=8) -> list[dict]:
         palabras = [p for p in re.findall(r"\w{3,}", consulta.lower())]

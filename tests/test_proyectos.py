@@ -20,7 +20,9 @@ def main():
     assert list(p._todos()) == ["caja negra del cohete"], "el mismo proyecto aunque se nombre distinto"
     r = p.resumen("cohete")
     assert "Usar ESP32-S3" in r and "BMP280" in r and "microSD" in r
-    assert "No encontré" in p.resolver("cohete", "motor")
+    assert "no encontré" in p.resolver("cohete", "motor")
+    assert "quedó hecho" in p.resolver("cohete", "lo de cambiar el sensor BMP280 dañado"), "dicho con otras palabras"
+    p.anotar("cohete", "Cambiar el BMP280 dañado", "pendiente")
     assert "quedó hecho" in p.resolver("cohete", "bmp280")
     assert "BMP280" not in p.resumen("cohete")
     assert "No tengo" in p.resumen("impresora") and "cohete" in p.resumen("impresora")

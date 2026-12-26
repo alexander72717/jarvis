@@ -8,6 +8,7 @@ import json
 import logging
 import os
 import re
+import time
 import unicodedata
 import uuid
 from datetime import datetime
@@ -19,6 +20,7 @@ log = logging.getLogger("jarvis.tareas")
 ARCHIVO = config.DATOS / "tareas.json"
 MAXIMO = 30
 GRACIA = 60  # minutos: si el cerebro estaba reiniciándose a la hora justa, igual se hace
+REINTENTOS, ESPERA = 12, 300  # sin internet: cada 5 minutos, durante una hora
 LIMITE = 180  # segundos que puede tardar una tarea
 DIAS = ["lunes", "martes", "miercoles", "jueves", "viernes", "sabado", "domingo"]
 RESUMEN = ("Haz mi resumen de la mañana como quien saluda a un amigo: el clima de hoy, TODO lo que tengo hoy según calendario_ver, mis recordatorios y "
@@ -53,14 +55,18 @@ def _hora(texto: str) -> str | None:
 def _dias(texto: str | None) -> list[int] | None:
     """Índices de lunes (0) a domingo (6). None si no entiende el texto."""
     t = "".join(c for c in unicodedata.normalize("NFD", (texto or "").lower()) if unicodedata.category(c) != "Mn")
+    hallados = [i for i, d in enumerate(DIAS) if d in t]
+    if hallados and re.search(r"\b(menos|excepto|salvo)\b", t):
+        return [i for i in range(7) if i not in hallados]
+    if hallados:  # antes que «todos»: «todos los martes» no es todos los días
+        return hallados
     if not t.strip() or "todos" in t or "diario" in t:
         return list(range(7))
     if "entre semana" in t or "laboral" in t:
         return list(range(5))
     if "fin de semana" in t or "fines de semana" in t:
         return [5, 6]
-    hallados = [i for i, d in enumerate(DIAS) if d in t]
-    return hallados or None
+    return None
 
 
 def _texto_dias(dias: list[int]) -> str:
@@ -146,15 +152,27 @@ async def tareas_programadas(ctx, cancelar=None):
 
 
 async def correr(t: dict, agente, anunciar=None):
-    async def nada(_):
-        pass
+    fin = {}
+
+    async def nada(ev):
+        if ev.get("type") == "fin":
+            fin.update(ev)
 
     async def denegar(*_):  # nadie está presente para autorizar
         return False
 
     pedido = f"[Tarea programada: no hay nadie presente, no preguntes nada y responde en pocas frases.] {t['pedido']}"
     try:
-        final = await asyncio.wait_for(agente.responder("tareas", pedido, nada, denegar, canal="tarea"), LIMITE)
+        for intento in range(REINTENTOS):
+            fin.clear()
+            # cada vez, una conversación nueva: con las respuestas de ayer a la vista, la IA las repetía sin mirar qué pasó hoy
+            final = await asyncio.wait_for(agente.responder(f"tareas:{t['id']}:{time.time():.0f}", pedido, nada, denegar, canal="tarea"), LIMITE)
+            if not fin or fin.get("meta"):  # sin «meta» no contestó ninguna IA (casi siempre, el PC sin internet)
+                break
+            log.info("tarea %s: sin internet o sin IAs; se reintenta en un rato", t["id"])
+            if intento == REINTENTOS - 1:
+                return  # leer un error en voz alta a las nueve de la noche no le sirve a nadie
+            await asyncio.sleep(ESPERA)
     except Exception as e:  # noqa: BLE001 - una tarea rota no tumba las demás
         log.warning("tarea %s: %s: %s", t["id"], type(e).__name__, e)
         final = f"No pude hacer la tarea programada «{t['pedido'][:60]}»."

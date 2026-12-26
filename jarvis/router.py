@@ -282,7 +282,9 @@ class Router:
                 try:
                     modelos, nota = await self._descubrir(prov, base, llave)
                 except Exception as e:  # noqa: BLE001
-                    modelos, nota = [], f"sin conexión ({type(e).__name__})"
+                    # arrancó antes que el Wi-Fi: con los modelos de siempre funciona en cuanto haya internet
+                    modelos = [] if prov["id"] == "ollama" else [dict(m) for m in prov["modelos"]]
+                    nota = f"sin conexión ({type(e).__name__})"
                 if nota:
                     info["nota"] = nota
                 for i, m in enumerate(modelos):
@@ -369,7 +371,7 @@ class Router:
             d = datos.get(r.id)
             if not d:
                 continue
-            for k in ("enfriar_hasta", "motivo", "latencia", "peticiones", "tokens", "errores", "dia", "peticiones_dia", "tokens_dia", "tools"):
+            for k in ("enfriar_hasta", "motivo", "latencia", "peticiones", "tokens", "errores", "dia", "peticiones_dia", "tokens_dia"):
                 if k in d:
                     setattr(r, k, d[k])
 
@@ -377,7 +379,7 @@ class Router:
         if not forzar and time.time() - self._guardado < 5:
             return
         self._guardado = time.time()
-        datos = {r.id: {k: getattr(r, k) for k in ("enfriar_hasta", "motivo", "latencia", "peticiones", "tokens", "errores", "dia", "peticiones_dia", "tokens_dia", "tools")} for r in self.ranuras}
+        datos = {r.id: {k: getattr(r, k) for k in ("enfriar_hasta", "motivo", "latencia", "peticiones", "tokens", "errores", "dia", "peticiones_dia", "tokens_dia")} for r in self.ranuras}
         try:
             ESTADO.write_text(json.dumps(datos), encoding="utf-8")
         except OSError:
@@ -502,6 +504,8 @@ class Router:
     def resumen_agotado(self, ultimo=None) -> str:
         if not self.ranuras:
             return "No tengo ningún proveedor de IA configurado. Agrega al menos una llave gratuita en el archivo .env."
+        if ultimo and ultimo.tipo == "red":
+            return "No hay conexión a internet (o ninguna IA responde). Lo intento otra vez cuando me vuelvas a escribir."
         ahora = time.time()
         prox = min((r.enfriar_hasta for r in self.ranuras), default=ahora)
         espera = max(0, prox - ahora)
@@ -537,7 +541,7 @@ class Router:
         pensando_avisado = False
         primer_token = None
         try:
-            espera_lectura = 45 if prov["id"] == "ollama" else 60  # si la local no arranca en 45 s, se escala a una potente
+            espera_lectura = 45 if prov["id"] == "ollama" else 30  # en la nube, si calla 30 s responde antes otra; si la local no arranca en 45 s, se escala a una potente
             async with self.cliente.stream("POST", url, json=cuerpo, headers=cab, timeout=httpx.Timeout(240, connect=10, read=espera_lectura)) as resp:
                 if resp.status_code != 200:
                     cuerpo_err = (await resp.aread()).decode("utf-8", "replace")
@@ -593,7 +597,8 @@ class Router:
                     if trozo.get("usage"):
                         usage = trozo["usage"]
                     for i, ch in enumerate(trozo.get("choices") or []):
-                        d = ch.get("delta") or ch.get("message") or {}
+                        # algunos cierran repitiendo el mensaje entero en «message»: sumarlo lo decía dos veces
+                        d = ch.get("delta") or (not texto and ch.get("message")) or {}
                         if (d.get("reasoning_content") or d.get("reasoning")) and not pensando_avisado:
                             pensando_avisado = True
                             yield {"type": "pensando"}

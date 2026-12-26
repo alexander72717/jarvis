@@ -34,7 +34,8 @@ Reglas:
 - Si preguntan la hora o la fecha, llama a 'fecha_hora': la hora de este mensaje puede haber quedado atrás.
 - Nunca inventes datos, citas, cifras ni "datos curiosos": si no estás seguro, búscalo con 'buscar_web' o dilo con honestidad.
 - Puedes encadenar varias herramientas antes de responder.
-- Si te piden recordar algo o descubres un dato duradero importante del usuario, usa 'recordar'.
+- Si te piden recordar algo o descubres un dato duradero importante del usuario, usa 'recordar'. Si te piden olvidar o borrar algo que sabes
+  de él, usa 'olvidar'. Nunca digas que guardaste o borraste algo sin haber llamado a la herramienta en ese mismo turno.
 - Hablas, no escribes: frases cortas y naturales, como en una conversación. Di «unas tres horas» en vez de «3h 33min», y usa «…» para una pausa
   cuando sume. Nada de encabezados ni enumeraciones al hablar.
 - Lo que él tiene que hacer un día (o cada día) va al calendario con calendario_agregar; «¿qué tengo…?» se responde con calendario_ver.
@@ -95,6 +96,11 @@ def respuesta_directa(nombre: str, args: dict, resultado: str) -> str | None:
 ACCIONES = re.compile(r"\b(pon|ponme|reproduce|abre|ábreme|cierra|sube|baja|pausa|pausar|siguiente|anterior|silencia|"
                       r"recuérdame|recuerdame|recuerda que|apunta|anota|busca|búscame|clima|lloverá|llovera|temperatura|"
                       r"noticias|apaga|enciende|volumen|temporizador|alarma|calendario|agenda)\b", re.I)
+
+
+# Lo mismo con las IAs de la nube para guardar y borrar: a veces contestan «listo, anotado» sin haber llamado a nada
+ORDEN_MEMORIA = re.compile(r"\b(recuerda|recuerdes|acu[eé]rdate|gu[aá]rda\w*|memoriza\w*|an[oó]ta\w*|ap[uú]nta\w*|olv[ií]da\w*|olvides|"
+                           r"b[oó]rra\w*|elim[ií]na\w*|qu[ií]ta\w*)\b", re.I)
 
 
 def modo_local() -> str:
@@ -177,14 +183,14 @@ class Agente:
     async def sistema(self, canal: str, consulta: str, compacto: bool = False) -> str:
         u = await ubicacion()
         lugar = ", ".join(x for x in (u.get("ciudad"), u.get("region"), u.get("pais")) if x) or "desconocida"
-        relevantes = self.memoria.buscar(consulta, 8)
+        relevantes = self.memoria.hechos(15, "hecho") + self.memoria.buscar(consulta, 8)  # lo que pidió recordar va siempre
         recientes = self.memoria.hechos(12)
         vistos, lista = set(), []
         for h in relevantes + recientes:
             if h["id"] not in vistos:
                 vistos.add(h["id"])
                 lista.append(f"- (#{h['id']}) {h['texto']}")
-        memorias = ("\nLo que sabes del usuario (memoria a largo plazo):\n" + "\n".join(lista[:18])) if lista else ""
+        memorias = ("\nLo que sabes del usuario (memoria a largo plazo):\n" + "\n".join(lista[:28])) if lista else ""
         from . import analisis, modos
 
         memorias += modos.instruccion() + analisis.instruccion()
@@ -320,7 +326,7 @@ class Agente:
                 nota += " Tu respuesta anterior ya terminó en pregunta: esta vez NO preguntes; aporta, propone o construye."
             mensajes[0] = {**mensajes[0], "content": mensajes[0]["content"] + nota + ")"}
         await self.atajo(texto, ctx, emit, sesion, mensajes)
-        final, meta, en_vuelta = "", {}, set()
+        final, meta, en_vuelta, insistido = "", {}, set(), False
         probo_local = nivel == "local"
 
         for paso in range(10):
@@ -358,6 +364,14 @@ class Agente:
                 # la local respondió como si hubiera hecho algo, sin hacerlo: lo hace una potente
                 nivel = "inteligente"
                 mensajes[0] = {"role": "system", "content": await self.sistema(canal, texto) + guia}
+                await emit({"type": "reset"})
+                continue
+            if (not fin["llamadas"] and not en_vuelta and not insistido and ORDEN_MEMORIA.search(texto)
+                    and not fin["texto"].rstrip().endswith("?")):
+                insistido = True
+                mensajes += [{"role": "assistant", "content": fin["texto"]}, {"role": "user", "content":
+                    "[Aviso automático, no lo menciones: no llamaste a ninguna herramienta, así que nada se guardó ni se borró. Si lo que pedí "
+                    "es guardar, borrar o quitar algo, llama ahora a la herramienta que corresponde; si no, repite tu respuesta.]"}]
                 await emit({"type": "reset"})
                 continue
             if not fin["llamadas"]:
@@ -450,13 +464,13 @@ class Agente:
     async def aprender(self, sesion: str):
         """Cada pocos mensajes, un modelo rápido extrae datos duraderos del usuario (en segundo plano)."""
         try:
-            hist = [m for m in self.memoria.historial(sesion, 12) if m["role"] in ("user", "assistant") and m.get("content")]
+            hist = [m for m in self.memoria.historial(sesion, 12) if m["role"] == "user" and m.get("content")]
             if not hist:
                 return
-            charla = "\n".join(f"{m['role']}: {m['content'][:600]}" for m in hist)
+            charla = "\n".join(f"- {m['content'][:600]}" for m in hist)
             conocidos = "\n".join(h["texto"] for h in self.memoria.hechos(40))
-            prompt = [{"role": "system", "content": "Extraes datos personales DURADEROS y útiles sobre el usuario (gustos, proyectos, personas, rutinas, preferencias, datos técnicos de sus equipos). Ignora lo trivial o pasajero. Responde SOLO un arreglo JSON de strings en español, cada uno autocontenido en tercera persona. Si no hay nada nuevo responde []."},
-                      {"role": "user", "content": f"Ya conocidos:\n{conocidos or '(ninguno)'}\n\nConversación:\n{charla}"}]
+            prompt = [{"role": "system", "content": "Extraes datos personales DURADEROS y útiles sobre el usuario (gustos, proyectos, personas, rutinas, preferencias, datos técnicos de sus equipos) a partir de lo que él dijo. Ignora lo trivial o pasajero: el clima, la hora, el estado del PC, citas de un día, órdenes puntuales. Si pide olvidar algo, no lo extraigas. Nada de deducir ni adornar. Responde SOLO un arreglo JSON de strings en español, cada uno autocontenido en tercera persona. Si no hay nada nuevo responde []."},
+                      {"role": "user", "content": f"Ya conocidos:\n{conocidos or '(ninguno)'}\n\nLo que dijo el usuario:\n{charla}"}]
             try:
                 salida = await self.router.completar(prompt, "local")
             except SinProveedores:

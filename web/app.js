@@ -96,51 +96,10 @@ function limpiarParaVoz(t) {
     .replace(/\s+/g, " ").trim();
 }
 
-// Edge trae las mismas voces neuronales de Microsoft: hablar con ellas empieza en ~0,1 s,
-// mientras que pedir el audio al núcleo (edge-tts) tarda de 1 a 9 s según el servidor de Microsoft
-function vozNavegador() {
-  if (!("speechSynthesis" in window)) return null;
-  const id = S.voz || (S.info && S.info.voz) || "";
-  const m = id.match(/^([a-z]{2}-[A-Z]{2})-(\w+?)Neural$/);
-  if (!m) return null;
-  const sinTildes = (s) => s.normalize("NFD").replace(/\p{M}/gu, "");
-  const nombre = "Microsoft " + m[2].replace("Multilingual", " Multilingual") + " ";
-  return speechSynthesis.getVoices().find((v) => v.lang === m[1] && sinTildes(v.name).startsWith(nombre)) || null;
-}
-
-// Edge carga la lista de voces en segundo plano: hasta que llega, se espera (máx. 1,5 s) para no
-// decir las primeras frases con el audio del núcleo y el resto con la voz de Edge
-const vocesListas = new Promise((ok) => {
-  if (!("speechSynthesis" in window) || speechSynthesis.getVoices().length) return ok();
-  speechSynthesis.addEventListener("voiceschanged", ok, { once: true });
-  setTimeout(ok, 1500);
-});
-
-function hablarNavegador(t, voz, volumen = 1) {
-  return new Promise((ok) => {
-    const u = new SpeechSynthesisUtterance(t);
-    u.voice = voz;
-    u.volume = volumen;
-    // con la voz elegida, su propio idioma: si se pide «es-ES» a una voz en-US, Edge a veces arranca la frase
-    // con su voz española por defecto (de mujer). Las Multilingual detectan solas que el texto es español
-    u.lang = voz ? voz.lang : "es-ES";
-    u.rate = Math.min(2, Math.max(0.5, 1 + S.velocidad / 100));
-    u.pitch = Math.min(2, Math.max(0, 1 + (parseFloat((S.info && S.info.voz_tono) || "0") || 0) / 60));
-    // la voz de Edge no pasa por el analizador de audio: el orbe late con cada palabra que dice
-    if (volumen) {
-      u.onstart = () => { vozNativa = true; pulsoVoz = 1; };
-      u.onboundary = () => { pulsoVoz = 1; };
-    }
-    u.onend = () => { if (volumen) vozNativa = false; ok(true); };
-    u.onerror = (e) => { if (volumen) vozNativa = false; ok(e.error === "interrupted" || e.error === "canceled"); };
-    speechSynthesis.speak(u);
-  });
-}
-
 function decir(texto) {
   const t = limpiarParaVoz(texto);
   if (!t || !S.vozActiva) return;
-  colaVoz.push(vocesListas.then(() => (vozNavegador() ? { nativa: t } : audioNucleo(t))));
+  colaVoz.push(audioNucleo(t));
   revisarSilencio();  // pausa la música mientras se genera el audio, antes de que empiece a sonar
   if (!hablando) reproducirCola();
 }
@@ -148,35 +107,24 @@ function decir(texto) {
 function audioNucleo(t) {
   const params = new URLSearchParams({ texto: t, velocidad: (S.velocidad >= 0 ? "+" : "") + S.velocidad + "%" });
   if (S.voz) params.set("voz_id", S.voz);
-  return fetch("/api/tts?" + params).then((r) => { if (!r.ok) throw new Error("tts"); return r.blob(); })
-    .then((b) => URL.createObjectURL(b)).catch(() => ({ respaldo: t }));
+  // sin voz (204: PC sin audífonos; error: sin internet) se lee en pantalla: nunca se habla con otra voz
+  return fetch("/api/tts?" + params).then((r) => (r.status === 200 ? r.blob() : null))
+    .then((b) => b && URL.createObjectURL(b)).catch(() => null);
 }
 
 async function reproducirCola() {
   hablando = true;
   while (colaVoz.length) {
-    let item = await colaVoz.shift();
+    const item = await colaVoz.shift();
     if (!hablando) break;
-    if (item && item.nativa) {
-      // una frase a la vez: si la voz de Edge falla en una (p. ej. un corte de red), esa misma frase
-      // se pide al núcleo con la misma voz, sin adelantarse ni pisarse con la siguiente
-      poner("hablando");
-      const voz = vozNavegador();
-      // «synthesis-failed» suele ser pasajero (p. ej. justo tras cancelar): un reintento sale al instante
-      if (voz && ((await hablarNavegador(item.nativa, voz)) || !hablando || (await hablarNavegador(item.nativa, voz)) || !hablando)) continue;
-      item = await audioNucleo(item.nativa);
-    }
+    if (!item) continue;
     poner("hablando");
-    if (typeof item === "string") {
-      reproductor.src = item;
-      try {
-        await reproductor.play();
-        await new Promise((ok) => { reproductor.onended = ok; reproductor.onerror = ok; reproductor.onpause = ok; });
-      } catch { /* autoplay bloqueado */ }
-      URL.revokeObjectURL(item);
-    } else if (item && item.respaldo && "speechSynthesis" in window) {
-      await hablarNavegador(item.respaldo, vozNavegador());  // último recurso: la voz de Edge si la hay, si no la de Windows
-    }
+    reproductor.src = item;
+    try {
+      await reproductor.play();
+      await new Promise((ok) => { reproductor.onended = ok; reproductor.onerror = ok; reproductor.onpause = ok; });
+    } catch { /* autoplay bloqueado */ }
+    URL.revokeObjectURL(item);
   }
   hablando = false;
   if (S.modo === "hablando") poner(S.generando ? "pensando" : "espera");
@@ -187,8 +135,6 @@ function callar() {
   colaVoz.length = 0;
   hablando = false;
   reproductor.pause();
-  // cancelar sin nada sonando hace fallar la siguiente frase en Edge («synthesis-failed»)
-  if ("speechSynthesis" in window && (speechSynthesis.speaking || speechSynthesis.pending)) speechSynthesis.cancel();
   if (S.modo === "hablando") poner("espera");
   revisarSilencio();
 }
@@ -264,7 +210,7 @@ function alimentarVoz(final = false) {
 const lienzo = $("#reactor"), g2 = lienzo.getContext("2d");
 const nodos = {};       // id proveedor -> {ang, estado}
 const rayos = [];       // efectos de rotación/selección
-let nivelSuave = 0, tiempo = 0, vozNativa = false, pulsoVoz = 0;
+let nivelSuave = 0, tiempo = 0;
 // grises con un matiz apenas visible: menta al escuchar, ámbar al pensar, azul al hablar (el brillo y el pulso hacen el resto)
 const ACENTOS = { espera: [172, 178, 186], escuchando: [196, 232, 212], pensando: [214, 196, 162], hablando: [180, 200, 226], error: [206, 122, 122], herramienta: [190, 182, 220] };
 let colorActual = [172, 178, 186];
@@ -281,10 +227,7 @@ function ajustarLienzo(c) {
 
 function nivelAudio() {
   let objetivo = 0;
-  if (vozNativa) {
-    pulsoVoz *= 0.9;
-    objetivo = 0.32 + 0.5 * pulsoVoz + 0.08 * Math.sin(tiempo * 17) + 0.05 * Math.sin(tiempo * 29);
-  } else if (analizador && hablando) {
+  if (analizador && hablando) {
     analizador.getByteFrequencyData(datosFreq);
     let s = 0; for (let i = 2; i < 60; i++) s += datosFreq[i];
     objetivo = Math.min(1, s / 58 / 160);
@@ -415,8 +358,7 @@ function dibujarReactor(dt) {
   for (let i = 0; i < barras; i++) {
     const a = (i / barras) * Math.PI * 2 - Math.PI / 2;
     let amp = 0.012;
-    if (analizador && hablando && !vozNativa) amp += (datosFreq[(i % 48) + 2] / 255) * 0.09;
-    else if (vozNativa) amp += nivel * 0.07 * (0.55 + 0.45 * Math.sin(i * 1.3 + tiempo * 21) * Math.sin(i * 0.37 - tiempo * 9));
+    if (analizador && hablando) amp += (datosFreq[(i % 48) + 2] / 255) * 0.09;
     else amp += nivel * 0.03 * (0.5 + 0.5 * Math.sin(i * 0.7 + tiempo * 5 * vel));
     const r0 = R * 0.6, r1 = r0 + R * amp;
     g2.moveTo(Math.cos(a) * r0, Math.sin(a) * r0); g2.lineTo(Math.cos(a) * r1, Math.sin(a) * r1);
@@ -664,7 +606,12 @@ function conectar() {
     const e = await fetch("/api/estado").then((r) => r.json()).catch(() => null);
     if (e && S.info && S.info.version && e.version !== S.info.version) location.reload();
   };
-  ws.onclose = () => { $("#sub-marca").textContent = "RECONECTANDO…"; setTimeout(conectar, 1500); };
+  ws.onclose = () => {
+    $("#sub-marca").textContent = "RECONECTANDO…"; setTimeout(conectar, 1500);
+    // lo que estaba a medias ya no va a llegar: sin esto quedaba «pensando» para siempre
+    S.generando = false; S.burbuja = null; cerrarPermiso(); botonEnviar();
+    if (S.modo === "pensando") poner("espera");
+  };
   ws.onmessage = (e) => manejar(JSON.parse(e.data));
 }
 
@@ -724,6 +671,8 @@ function manejar(ev) {
     }
     case "confirmar": return pedirConfirmacion(ev);
     case "fin": {
+      if (ev.cancelado) return;  // el final de lo que se interrumpió: ya se está atendiendo lo siguiente
+      cerrarPermiso();
       if (S.burbuja) { S.burbuja.classList.remove("escribiendo"); ponerMeta(S.burbuja, ev.meta); }
       alimentarVoz(true);
       S.generando = false; S.burbuja = null;
@@ -816,9 +765,6 @@ function enviar(texto, porVoz = false) {
   if (!texto) texto = "¿Qué ves en esta imagen?";
   iniciarAudio();
   callar();
-  // la voz «Online» de Edge tarda ~2 s en conectar la primera vez: se calienta mientras la IA piensa
-  const vozRapida = S.vozActiva && vozNavegador();
-  if (vozRapida) hablarNavegador("Mm.", vozRapida, 0);
   if (S.generando) enviarWS({ type: "detener" });
   burbuja("user", texto, null, S.adjuntos);
   subtitulo(texto, true);
@@ -841,6 +787,7 @@ function botonEnviar() {
 }
 
 /* ====================== confirmaciones ====================== */
+function cerrarPermiso() { S.confirmacion = null; $("#modal").classList.add("oculto"); }
 function pedirConfirmacion(ev) {
   sonido.alerta();
   S.confirmacion = ev.id;
@@ -854,8 +801,7 @@ function pedirConfirmacion(ev) {
 function responderConfirmacion(ok) {
   if (!S.confirmacion) return;
   enviarWS({ type: "confirmar", id: S.confirmacion, ok });
-  S.confirmacion = null;
-  $("#modal").classList.add("oculto");
+  cerrarPermiso();
   chip(ok ? "✓ Autorizado" : "✕ Denegado", ok ? "ok" : "rot");
 }
 
@@ -926,7 +872,7 @@ const escucha = {
   terminarComando() { this.esperandoComando = false; clearTimeout(this.temporizador); },
 
   iniciar() {
-    if (!SR) return;
+    if (!SR || this.pausada) return;  // pausada: el dictado está usando el micrófono
     if (!this.rec) this.crear();
     if (this.activo) return;
     try { this.rec.start(); this.activo = true; } catch { /* ya iniciado */ }

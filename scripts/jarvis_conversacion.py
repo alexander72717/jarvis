@@ -1,7 +1,7 @@
 """La conversación con JARVIS en el PC: una ventana propia que se despliega bajo la isla (sin navegador).
 
 Del mismo gris que la isla, con esquinas redondas y un borde fino. Muestra la charla mientras llega, habla con la voz de
-JARVIS (Alonso; Piper si no hay internet, por /api/tts), escucha con el micrófono de Windows (MCI, sin instalar nada) y pide permiso para lo
+JARVIS (siempre la misma, por /api/tts, y solo si hay audífonos puestos: si no, responde por escrito), escucha con el micrófono de Windows (MCI, sin instalar nada) y pide permiso para lo
 peligroso. Siempre está conectada al núcleo, aunque esté guardada: así dice los avisos, los recordatorios y atiende
 el dictado (Win+Shift+K) y la tecla rombo. El calendario de la semana se ve aquí mismo, y los visuales y los tableros
 también: la ventana se ensancha y el visor (scripts/jarvis_visor.py) aparece dentro, a la izquierda del chat.
@@ -14,11 +14,14 @@ import math
 import os
 import queue
 import re
+import shutil
+import sys
 import tempfile
 import threading
 import time
 import tkinter as tk
 import tkinter.font as tkfont
+import traceback
 import urllib.parse
 import urllib.request
 import uuid
@@ -31,6 +34,9 @@ from PIL import Image, ImageDraw, ImageTk
 user32, winmm = ctypes.windll.user32, ctypes.windll.winmm
 user32.GetParent.restype = ctypes.c_void_p
 RAIZ = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(RAIZ))
+from jarvis import audifonos  # noqa: E402
+
 CLAVE = "#010203"  # color que Windows vuelve transparente: deja ver las esquinas redondas
 C = {"fondo": "#1f1f1f", "caja": "#2a2a2a", "borde": "#3a3a3a", "texto": "#ececec", "sub": "#9a9a9a", "tenue": "#5c5c5c",
      "tinte": "#9fb4cc", "usuario": "#a9bcd0", "menta": "#c4e8d4", "ambar": "#d9c7a4", "rojo": "#cf8a8a"}
@@ -110,10 +116,14 @@ class Conversacion:
         self.mic = Microfono()
         self.dictando = False
         self.silencio = False
+        self.sin_audifonos = False  # ya se avisó que se responde por escrito
+        self._tope = None
         self.t0 = time.time()
 
         v = self.v = tk.Toplevel(raiz)
         v.withdraw()
+        v.attributes("-toolwindow", True)  # sin icono en la barra de tareas
+        v.protocol("WM_DELETE_WINDOW", lambda: self.guardar())  # Alt+F4 la guarda: destruirla dejaría a JARVIS sin conversación
         v.overrideredirect(True)
         v.attributes("-topmost", True)
         v.configure(bg=CLAVE)
@@ -475,17 +485,37 @@ class Conversacion:
     def atender(self):
         try:
             while True:
-                self.evento(self.entrada_q.get_nowait())
+                ev = self.entrada_q.get_nowait()
+                try:
+                    self.evento(ev)
+                except Exception:  # noqa: BLE001 - un evento que falla no puede dejar la conversación sorda
+                    traceback.print_exc()
         except queue.Empty:
             pass
         visor = getattr(self, "visor", None)
-        if visor and visor.poll() is not None:  # lo cerraron con su ✕ (o Esc): la ventana vuelve a su tamaño
-            self.cerrar_visor()
-        self.v.after(40, self.atender)
+        try:
+            if visor and visor.poll() is not None:  # lo cerraron con su ✕ (o Esc): la ventana vuelve a su tamaño
+                self.cerrar_visor()
+        finally:
+            self.v.after(40, self.atender)
 
     def evento(self, ev: dict):
         tipo = ev.get("type")
-        if tipo == "_transcrito":
+        if tipo == "_conectado":  # el núcleo volvió: lo que estaba a medias ya no va a llegar
+            self.generando, self.texto_actual, self.ptr_voz = False, "", 0
+            self._quitar_permiso()
+            if self.estado == "pensando":
+                self.poner("espera")
+        elif tipo == "_nota":
+            self.escribir(ev["texto"], "nota")
+        elif tipo == "reset":  # otra IA vuelve a empezar la respuesta: lo que iba a medias se borra
+            self.callar()
+            if self.texto_actual:
+                self.t.configure(state="normal")
+                self.t.delete("respuesta", "end-1c")
+                self.t.configure(state="disabled")
+            self.texto_actual, self.ptr_voz = "", 0
+        elif tipo == "_transcrito":
             if not ev["texto"]:
                 self.escribir("No te entendí.", "nota")
                 self.poner("espera")
@@ -499,6 +529,8 @@ class Conversacion:
                 self.escribir(f["texto"], "usuario" if f["rol"] == "user" else "jarvis")
         elif tipo == "token":
             if not self.texto_actual:
+                self.t.mark_set("respuesta", "end-1c")
+                self.t.mark_gravity("respuesta", "left")
                 self.escribir("", "jarvis")
             self.texto_actual += ev.get("text", "")
             self.t.configure(state="normal")
@@ -513,6 +545,9 @@ class Conversacion:
             self.escribir(f"· {ev.get('nombre', '').replace('_', ' ')}", "nota")
             self._cerrar_frase()
         elif tipo == "fin":
+            if ev.get("cancelado"):  # el final de lo que se interrumpió: ya se está atendiendo lo siguiente
+                return
+            self._quitar_permiso()
             self._cerrar_frase()
             self.generando = False
             if self.estado == "pensando":
@@ -539,8 +574,11 @@ class Conversacion:
         elif tipo == "externo" and ev.get("texto"):
             self.escribir(("📱 " if ev.get("dispositivo") == "celular" else "") + ev["texto"], "usuario" if ev.get("rol") == "user" else "jarvis")
         elif tipo == "dictar":
-            self.dictando = True
-            self.empezar_mic()
+            if self.mic.grabando:  # la segunda vez termina y escribe
+                self.terminar_mic()
+            else:
+                self.dictando = True
+                self.empezar_mic()
         elif tipo == "tecla":
             if self.hablando_hasta > time.time() or not self.voz_q.empty():
                 self.callar()
@@ -584,7 +622,23 @@ class Conversacion:
         elif tipo == "modo":
             self.escribir(f"Modo {ev['nombre']} activado" if ev.get("nombre") else "Modo desactivado", "nota")
         elif tipo == "archivo":
-            self.escribir(f"📎 {ev.get('nombre', 'archivo')}", "nota")
+            self._enlace(f"📎 {ev.get('nombre', 'archivo')} · guardar en Descargas", lambda: self.guardar_archivo(ev))
+
+    def guardar_archivo(self, ev: dict):
+        """Lo deja en Descargas y lo señala en el Explorador (sin abrirlo: puede venir de cualquiera)."""
+        def bajar():
+            try:
+                nombre = Path(ev["nombre"]).name
+                carpeta = Path.home() / "Downloads"
+                destino, n = carpeta / nombre, 1
+                while destino.exists():
+                    destino, n = carpeta / f"{Path(nombre).stem} ({n}){Path(nombre).suffix}", n + 1
+                with urllib.request.urlopen(self.url + ev["url"], timeout=60) as r, open(destino, "wb") as f:
+                    shutil.copyfileobj(r, f)
+                subprocess.Popen(f'explorer /select,"{destino}"')
+            except (OSError, KeyError, ValueError) as e:
+                self.entrada_q.put({"type": "_nota", "texto": f"No pude guardar el archivo: {e}"})
+        threading.Thread(target=bajar, daemon=True).start()
 
     def _cerrar_frase(self):
         resto = self.texto_actual[self.ptr_voz:].strip()
@@ -751,6 +805,9 @@ class Conversacion:
         if self.pendiente:
             self.mandar({"type": "confirmar", "id": self.pendiente, "ok": ok})
             self.escribir("Autorizado." if ok else "No autorizado.", "nota")
+        self._quitar_permiso()
+
+    def _quitar_permiso(self):
         self.pendiente = None
         self.permiso.place_forget()
 
@@ -770,7 +827,9 @@ class Conversacion:
         self.poner("escuchando")
         self.c.itemconfigure(self.btn_mic, text=ICONO["parar"], fill=C["menta"])
         self._silenciar(True)
-        self.v.after(20000, lambda: self.mic.grabando and self.terminar_mic())  # como mucho 20 s por orden
+        if self._tope:  # el de la grabación anterior cortaría esta
+            self.v.after_cancel(self._tope)
+        self._tope = self.v.after(20000, lambda: self.mic.grabando and self.terminar_mic())  # como mucho 20 s por orden
 
     def terminar_mic(self):
         audio = self.mic.terminar()
@@ -827,7 +886,7 @@ class Conversacion:
     def _audio(self, texto: str) -> bytes:
         try:
             return self.pedir("/api/tts?" + urllib.parse.urlencode({"texto": texto, "velocidad": "+5%"}), espera=60)
-        except OSError:
+        except Exception:  # noqa: BLE001 - sin voz se lee en pantalla
             return b""
 
     def hablar_cola(self):
@@ -838,23 +897,29 @@ class Conversacion:
         def adelantar(texto):
             listo[texto] = self._audio(texto)
 
-        while True:
-            texto = self.voz_q.get()
-            self.cortar = False
+        def una(texto):
+            if not audifonos.puestos():
+                if not self.sin_audifonos:
+                    self.sin_audifonos = True
+                    self.entrada_q.put({"type": "_nota", "texto": "Sin audífonos conectados: te respondo por escrito."})
+                return
+            self.sin_audifonos = False
             fin = time.time() + 20
             while texto in listo and not listo[texto] and time.time() < fin:  # ya se estaba pidiendo: se espera
                 time.sleep(0.05)
             audio = listo.pop(texto, None) or self._audio(texto)
             if not audio or self.cortar:
-                continue
+                return
             ruta = Path(tempfile.gettempdir()) / f"jarvis_voz_{uuid.uuid4().hex[:6]}.{'wav' if audio[:4] == b'RIFF' else 'mp3'}"
             ruta.write_bytes(audio)
             self._silenciar(True)
             self.estado = "hablando"
             _mci("close jarvis_voz")
-            _mci(f'open "{ruta}" type {"waveaudio" if audio[:4] == b"RIFF" else "mpegvideo"} alias jarvis_voz')
-            _mci("play jarvis_voz")
+            error = _mci(f'open "{ruta}" type {"waveaudio" if audio[:4] == b"RIFF" else "mpegvideo"} alias jarvis_voz') or _mci("play jarvis_voz")
+            if error:
+                print(f"no pude reproducir la voz (MCI {error})", file=sys.stderr)
             self.hablando_hasta = time.time() + 600
+            revisado = avisado = time.time()
             estado = ctypes.create_unicode_buffer(32)
             while not self.cortar:
                 try:  # la siguiente frase se prepara mientras suena esta (callar puede vaciar la cola en cualquier momento)
@@ -864,6 +929,13 @@ class Conversacion:
                 if proxima:
                     listo[proxima] = b""
                     threading.Thread(target=adelantar, args=(proxima,), daemon=True).start()
+                if time.time() - revisado > 0.4:  # se quitó los audífonos: que no siga por los parlantes
+                    revisado = time.time()
+                    if not audifonos.puestos():
+                        break
+                if time.time() - avisado > 20:  # sin este pulso el núcleo cree que se colgó y devuelve la música
+                    avisado = time.time()
+                    threading.Thread(target=self._intentar, args=("/api/silencio", {"activar": True, "navegador": "pythonw.exe"}), daemon=True).start()
                 winmm.mciSendStringW("status jarvis_voz mode", estado, 32, None)
                 if estado.value not in ("playing", "seeking"):
                     break
@@ -875,9 +947,18 @@ class Conversacion:
                 ruta.unlink()
             except OSError:
                 pass
+
+        while True:
+            texto = self.voz_q.get()
+            self.cortar = False
+            try:
+                una(texto)
+            except Exception:  # noqa: BLE001 - una frase que falla no puede dejar a JARVIS mudo hasta reiniciar
+                traceback.print_exc()
+            self.hablando_hasta = 0.0
             if self.cortar:
                 listo.clear()
-            if self.voz_q.empty():
+            if self.voz_q.empty() and not self.mic.grabando:  # escuchando, la música sigue en pausa
                 self.estado = "pensando" if self.generando else "espera"
                 self._silenciar(False)
 

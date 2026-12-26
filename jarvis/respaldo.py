@@ -19,12 +19,12 @@ log = logging.getLogger("jarvis.respaldo")
 CARPETA = config.DATOS / "respaldos"
 CONSERVAR = 7
 HORA = 3  # de madrugada, cuando nadie está usando JARVIS
-SIN_COPIA = {"respaldos", "archivos", "edge_lateral", "impresion3d", "previas3d"}
+SIN_COPIA = {"respaldos", "archivos", "edge_lateral", "impresion3d", "previas3d", "visor", "voces", "muestras_voz"}
 SECRETOS = {"clave.txt", "pases.json", "vapid_privada.pem", "push.json"}
 
 
 def _entra(relativa: Path) -> bool:
-    return (relativa.parts[0] not in SIN_COPIA and relativa.name not in SECRETOS
+    return (relativa.parts[0] not in SIN_COPIA and relativa.parts[:2] != ("mejoras", "arbol") and relativa.name not in SECRETOS
             and relativa.suffix not in (".log", ".tmp", ".db-wal", ".db-shm", ".db-journal"))
 
 
@@ -48,7 +48,10 @@ def crear(datos: Path | None = None, destino: Path | None = None, prefijo: str =
                     salida.close()
                 z.write(copia, rel)
             else:
-                z.write(f, rel)
+                try:
+                    z.write(f, rel)
+                except OSError as e:  # se borró mientras se copiaba, o está en uso: lo demás sí se guarda
+                    log.warning("no copié %s: %s", rel, type(e).__name__)
     temporal.replace(final)
     limpiar(destino, prefijo)
     return final

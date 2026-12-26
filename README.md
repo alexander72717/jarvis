@@ -67,13 +67,17 @@ En la interfaz: **⚙ Ajustes → Llaves de IA gratis** → pega y "Guardar y co
 - En el PC hablas con la isla: un clic y el micrófono 🎤 de la conversación, o la **tecla rombo**. Graba con el micrófono
   de Windows y lo transcribe Whisper (Groq). En el celular, el micrófono de la app.
 - Habla con la voz neuronal de Microsoft que elijas (por defecto **Alonso**, `VOZ` en `.env`), pedida directo a su
-  servicio desde JARVIS, sin abrir ningún navegador. Sin internet responde **Piper**, una voz que corre en el mismo PC
+  servicio desde JARVIS, sin abrir ningún navegador. Siempre es la misma voz: si el servicio falla se
+  reintenta, y sin internet responde por escrito. También puedes elegir en `VOZ` una de **Piper**, que corre en el mismo PC
   (`data/voces`, por ejemplo `es_MX-ald-medium` de huggingface.co/rhasspy/piper-voices). `VOZ_TONO` cambia el tono.
+- **En el PC solo habla con audífonos**: si el sonido de Windows sale por parlantes o por un televisor, responde por escrito,
+  y si te los quitas a media frase se calla.
 
 ## Herramientas (31)
 
 Web y conocimiento: `buscar_web`, `leer_web`, `noticias`, `wikipedia`, `clima`, `calcular`, `fecha_hora`.
-Memoria: `recordar`, `buscar_memoria`, `olvidar`, recordatorios (`crear/listar/cancelar`).
+Memoria: `recordar`, `buscar_memoria`, `olvidar` (borra todo lo que sabe de un tema y no lo vuelve a aprender solo),
+recordatorios (`crear/listar/cancelar`).
 PC: `abrir` (cualquier app del menú Inicio/escritorio por nombre aproximado), `multimedia` (volumen, pausa,
 siguiente), `ver_pantalla`, `portapapeles`, `estado_sistema`, archivos, `ejecutar_comando`⚠, `energia`⚠.
 Servidor: `servidor_estado`, `servidor_comando`⚠, `servidor_encender` (Wake-on-LAN).

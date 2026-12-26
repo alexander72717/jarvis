@@ -15,6 +15,7 @@ import webview
 
 RAIZ = Path(__file__).resolve().parent.parent
 DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND = 20, 33, 2
+GWL_EXSTYLE, WS_EX_TOOLWINDOW, WS_EX_APPWINDOW = -20, 0x80, 0x40000
 # la página no puede cerrar su propia ventana: «cerrar» (y Esc) le piden al visor que se cierre
 CERRAR = """window.close = () => window.pywebview.api.cerrar();
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') window.pywebview.api.cerrar(); });"""
@@ -25,6 +26,12 @@ class Api:
 
     def cerrar(self):
         self._ventana.destroy()
+
+
+def sin_icono(ventana):
+    """JARVIS no pone iconos en la barra de tareas. Por el estilo y no con ShowInTaskbar, que recrea la ventana y deja el visor en blanco."""
+    u, hwnd = ctypes.windll.user32, ctypes.c_void_p(ventana.native.Handle.ToInt64())
+    u.SetWindowLongW(hwnd, GWL_EXSTYLE, u.GetWindowLongW(hwnd, GWL_EXSTYLE) & ~WS_EX_APPWINDOW | WS_EX_TOOLWINDOW)
 
 
 def preparar(ventana, incrustado: bool):
@@ -58,6 +65,7 @@ def main():
                                     frameless=True, on_top=not args.incrustado, easy_drag=False, background_color="#1f1f1f", js_api=api,
                                     focus=not args.sin_foco)
     api._ventana = ventana
+    ventana.events.before_show += lambda: sin_icono(ventana)
     ventana.events.loaded += lambda: ventana.evaluate_js(CERRAR)
     webview.start(preparar, (ventana, args.incrustado), gui="edgechromium", private_mode=False,
                   storage_path=str(RAIZ / "data" / "visor"))  # su propio almacenamiento, aparte de cualquier navegador

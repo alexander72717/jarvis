@@ -110,6 +110,7 @@ class Lateral:
         self.fuera_desde = None
         self.mostrado = 0.0
         self.tuvo_foco = False
+        self.abrir_pedido = False
 
         self.raiz = tk.Tk()
         self.raiz.withdraw()  # en pantalla solo está la isla
@@ -121,6 +122,7 @@ class Lateral:
         self.conv = Conversacion(self.raiz, URL, self.mostrar, self.esconder, abajo - arriba - DEBAJO_ISLA - 16)
         self.raiz.after(400, self.vigilar)
         threading.Thread(target=cuidar_nucleo, daemon=True).start()
+        threading.Thread(target=self.consultar, daemon=True).start()
 
     def menu(self, e):
         m = tk.Menu(self.raiz, tearoff=0, bd=0, font=("Segoe UI", 10))
@@ -179,18 +181,26 @@ class Lateral:
     def alternar(self):
         self.esconder() if self.abierto else self.mostrar()
 
+    def consultar(self):
+        """En su propio hilo (con el núcleo ocupado, esperar la respuesta congelaba la ventana): avisa que la conversación está
+        viva, porque el núcleo cuenta con ella para la tecla rombo, y se entera de si piden abrirla."""
+        visto = None
+        while True:
+            try:
+                with urllib.request.urlopen(URL + "/api/lateral", timeout=2) as r:
+                    abrir = int(json.loads(r.read()).get("abrir", 0) or 0)
+                if visto is not None and abrir > visto:  # al arrancar no se abre por pedidos viejos; si el núcleo reinicia, cuenta de cero
+                    self.abrir_pedido = True
+                visto = abrir
+            except (OSError, ValueError):
+                pass
+            time.sleep(0.25)
+
     def vigilar(self):
         """Se guarda sola cuando trabajas en otra ventana, salvo que esté fijada."""
         try:
-            try:  # avisa que la conversación está viva: el núcleo cuenta con ella para la tecla rombo
-                estado = json.loads(urllib.request.urlopen(URL + "/api/lateral", timeout=1).read())
-            except (OSError, ValueError):
-                estado = {}
-            abrir_pedido = int(estado.get("abrir", 0) or 0)
-            if not hasattr(self, "abrir_visto"):
-                self.abrir_visto = abrir_pedido  # al arrancar no se abre por pedidos viejos
-            elif abrir_pedido != self.abrir_visto:
-                self.abrir_visto = abrir_pedido
+            if self.abrir_pedido:
+                self.abrir_pedido = False
                 self.mostrar()
             if self.abierto and not self.prefs["fijo"] and time.time() - self.mostrado > 1.0:
                 activa = user32.GetForegroundWindow()

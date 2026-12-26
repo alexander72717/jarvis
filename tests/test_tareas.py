@@ -18,7 +18,7 @@ class AgenteFalso:
         self.respuesta, self.vistos = respuesta, []
 
     async def responder(self, sesion, texto, emit, confirmar, canal="web", imagenes=None):
-        self.vistos.append((sesion, canal, await confirmar("borrar", {})))
+        self.vistos.append((sesion.split(":")[0], canal, await confirmar("borrar", {})))
         if isinstance(self.respuesta, Exception):
             raise self.respuesta
         return self.respuesta
@@ -28,6 +28,7 @@ def main():
     t.ARCHIVO = Path(tempfile.mkdtemp()) / "tareas.json"
     assert t._hora("7") == "07:00" and t._hora("7:30") == "07:30" and t._hora("25:00") is None and t._hora("siete") is None
     assert t._dias("todos") == list(range(7)) and t._dias("entre semana") == [0, 1, 2, 3, 4]
+    assert t._dias("todos los martes") == [1] and t._dias("todos menos el domingo") == [0, 1, 2, 3, 4, 5] and t._dias("raro") is None
     assert t._dias("Miércoles y sábado") == [2, 5] and t._dias("fin de semana") == [5, 6] and t._dias("cuando sea") is None
     print("✓ entiende horas y días")
 
@@ -60,6 +61,19 @@ def main():
     assert agente.vistos == [("tareas", "tarea", False)] and avisos == ["Hoy hace sol."], "lo peligroso se deniega solo"
     asyncio.run(t.correr(tarea, AgenteFalso(RuntimeError("caída"))))
     assert "No pude" in avisos[-1]
+
+    class SinInternet:
+        veces = 0
+
+        async def responder(self, sesion, texto, emit, confirmar, canal="web", imagenes=None):
+            self.veces += 1
+            hay = self.veces == 3
+            await emit({"type": "fin", "meta": {"modelo": "x"} if hay else {}})
+            return "Ya hay internet." if hay else "No hay conexión a internet"
+
+    t.ESPERA, sin = 0, SinInternet()
+    asyncio.run(t.correr(tarea, sin))
+    assert sin.veces == 3 and avisos[-1] == "Ya hay internet.", "sin internet reintenta y no lee el error en voz alta"
     print("✓ sin nadie presente nada peligroso pasa, una tarea no crea tareas y los fallos se avisan")
 
     assert "Cancelé 2" in asyncio.run(t.tareas_programadas(SimpleNamespace(canal="web"), "todas")) and not t._todas()

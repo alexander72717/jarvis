@@ -119,6 +119,8 @@ class Isla:
 
         self.v = tk.Toplevel(raiz)
         self.v.withdraw()
+        self.v.attributes("-toolwindow", True)  # sin icono en la barra de tareas: al cambiar la transparencia, Tk le quita la marca si no
+        self.v.protocol("WM_DELETE_WINDOW", lambda: None)  # Alt+F4 no la destruye: se sale por su menú
         self.v.overrideredirect(True)
         self.v.attributes("-topmost", True)
         self.c = tk.Canvas(self.v, highlightthickness=0, bd=0, cursor="hand2")

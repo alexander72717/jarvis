@@ -105,9 +105,9 @@ def _corto(texto: str, maximo: int) -> str:
 
 
 # Mandar las 31 herramientas en cada petición cuesta ~2.400 tokens: se mandan solo las relevantes.
-NUCLEO = {"fecha_hora", "buscar_web", "calcular", "recordar", "buscar_memoria", "crear_recordatorio", "abrir", "cerrar", "estado_ia"}
+NUCLEO = {"fecha_hora", "buscar_web", "calcular", "recordar", "olvidar", "buscar_memoria", "crear_recordatorio", "abrir", "cerrar", "estado_ia"}
 GRUPOS = [
-    ({"proyecto_anotar", "proyecto_ver", "proyecto_resolver"}, ("proyecto", "en qué quedamos", "en que quedamos", "qué falta", "que falta",
+    ({"proyecto_anotar", "proyecto_ver", "proyecto_resolver", "proyecto_quitar"}, ("proyecto", "en qué quedamos", "en que quedamos", "qué falta", "que falta",
       "pendiente", "decidimos", "cohete", "smurfit", "robot")),
     ({"calendario_agregar", "calendario_ver", "calendario_completar", "calendario_quitar", "calendario_mostrar"},
      ("calendario", "agenda", "semana", "qué tengo", "que tengo", "tengo que", "tengo un", "tengo una", "tarea", "lunes", "martes", "miércoles", "miercoles",
@@ -134,11 +134,11 @@ GRUPOS = [
     ({"ver_pantalla", "portapapeles"}, ("pantalla", "mira", "ves ", "ves?", "qué ves", "copia", "pega", "portapapeles", "esto")),
     ({"estado_sistema", "energia"}, ("pc", "computador", "ordenador", "cpu", "ram", "batería", "bateria", "sistema", "apaga", "reinicia", "bloquea", "suspende", "lento", "memoria del")),
     ({"listar_archivos", "leer_archivo", "escribir_archivo", "crear_carpeta", "ejecutar_comando"}, ("archivo", "carpeta", "bloc", "block", "nota", "txt", "escritorio", "documento", "comando", "powershell", "script", "instala", "crea un", "guarda en")),
-    ({"olvidar", "listar_recordatorios", "cancelar_recordatorio"}, ("olvida", "recordatorio", "pendiente", "cancela", "borra")),
+    ({"listar_recordatorios", "cancelar_recordatorio"}, ("olvida", "recordatorio", "recuerd", "pendiente", "cancela", "borra", "elimina", "quita")),
     ({"servidor_estado", "servidor_comando", "servidor_encender"}, ("servidor", "casaos", "server", "docker", "contenedor", "enciende")),
     ({"protocolos", "ejecutar_protocolo", "crear_protocolo"}, ("protocolo", "modo ", "macro", "rutina")),
     ({"notion_ver", "notion_buscar", "notion_leer", "notion_consultar", "notion_crear_nota"}, ("notion", "clase", "horario", "apunte", "base de datos", "mis tareas", "mis notas", "nota en")),
-    ({"poner_musica", "mis_gustos_musicales", "multimedia"}, ("música", "musica", "canción", "cancion", "spotify", "pon algo", "ponme", "playlist", "lista de", "escuchar", "artista", "banda", "álbum", "album", "concentrarme", "relajarme", "gustos")),
+    ({"poner_musica", "mis_gustos_musicales", "multimedia"}, ("música", "musica", "canción", "cancion", "spotify", "pon algo", "ponme", " pon ", "reproduce", "reggaet", "quiero oir", "playlist", "lista de", "escuchar", "artista", "banda", "álbum", "album", "concentrarme", "relajarme", "gustos")),
     ({"preguntar_a_claude", "encargar_a_claude", "seguir_con_claude", "tareas_claude"}, ("claude", "complej", "programa", "código", "codigo",
                                                                                            "script", "función", "funcion", "error en", "bug", "refactor", "revisa el proyecto", "investiga a fondo")),
     ({"activar_modo", "salir_modo", "modos", "crear_modo", "abrir_juego"}, ("modo", "jugar", "juego", "trabajar", "a trabajar", "noche", "steam", "partida")),
@@ -171,10 +171,10 @@ def atajo(texto: str) -> tuple[str, dict] | None:
 
 
 def relevantes(contexto: str, usadas: set | None = None) -> set:
-    t = f" {contexto.lower()} "
+    t = f" {_sin_tildes(contexto)} "  # «bórralo» y «borralo» son lo mismo
     elegidas = set(NUCLEO) | (usadas or set())
     for nombres, palabras in GRUPOS:
-        if any(p in t for p in palabras):
+        if any(_sin_tildes(p) in t for p in palabras):
             elegidas |= nombres
     from . import analisis
 
@@ -185,7 +185,7 @@ def relevantes(contexto: str, usadas: set | None = None) -> set:
 
 # La IA local (CPU) reutiliza lo ya procesado si el inicio de la petición es idéntico:
 # por eso recibe SIEMPRE esta misma lista, en este mismo orden. Lo demás va a las IAs potentes.
-LOCALES = ["fecha_hora", "clima", "buscar_web", "calcular", "recordar", "buscar_memoria", "crear_recordatorio",
+LOCALES = ["fecha_hora", "clima", "buscar_web", "calcular", "recordar", "olvidar", "buscar_memoria", "crear_recordatorio",
            "listar_recordatorios", "calendario_agregar", "calendario_ver", "abrir", "poner_musica", "multimedia", "estado_sistema", "noticias", "wikipedia", "estado_ia"]
 
 
@@ -459,8 +459,14 @@ async def calcular(ctx, expresion):
 @herramienta("recordar", "Guarda un dato duradero sobre el usuario o algo que pidió recordar.",
              {"dato": P("string", "El dato, en tercera persona y autocontenido")}, ["dato"])
 async def recordar(ctx, dato):
+    parecidos = [h for h in ctx.memoria.sobre(dato) if h["texto"] != dato.strip()]
     i = ctx.memoria.recordar(dato)
-    return f"Guardado en memoria (#{i})." if i else "Ya lo tenía registrado."
+    if not i:
+        return "Ya lo tenía registrado."
+    if parecidos:  # «mi color favorito es el azul» cuando ya sabía otro: quien entiende si se contradicen es la IA
+        return (f"Guardado en memoria (#{i}). Ya sabía esto parecido; si el dato nuevo lo corrige o lo repite, llama ahora a olvidar con esos números: "
+                + " · ".join(f"#{h['id']}: {h['texto']}" for h in parecidos[:8]))
+    return f"Guardado en memoria (#{i})."
 
 
 @herramienta("buscar_memoria", "Busca en la memoria a largo plazo lo que se sabe del usuario.", {"consulta": P("string", "Qué buscar")}, ["consulta"])
@@ -469,9 +475,22 @@ async def buscar_memoria(ctx, consulta):
     return "\n".join(f"#{h['id']}: {h['texto']}" for h in res) or "Memoria vacía."
 
 
-@herramienta("olvidar", "Borra un dato de la memoria por su número.", {"id": P("integer", "Número del dato")}, ["id"])
-async def olvidar(ctx, id):  # noqa: A002
-    return "Olvidado." if ctx.memoria.olvidar(int(id)) else "No existe ese dato."
+@herramienta("olvidar", "Borra de la memoria lo que se sabe de un tema (todas las veces que aparece) o datos por su número. Para «olvida que…», "
+             "«borra de tu memoria…». No es para recordatorios, calendario ni análisis.",
+             {"tema": P("string", "De qué trata lo que hay que borrar, con sus palabras clave"),
+              "ids": P("string", "O los números de los datos, separados por comas: 12, 15")})
+async def olvidar(ctx, tema=None, ids=None):
+    if ids:
+        numeros = {int(n) for n in re.findall(r"\d+", str(ids))}
+        borrar = [h for h in ctx.memoria.hechos(1000) if h["id"] in numeros]
+    else:
+        borrar = ctx.memoria.sobre(tema or "")
+    if not borrar:
+        cerca = ctx.memoria.buscar(tema or "", 5)
+        return "No borré nada: no encontré ese dato en la memoria." + (
+            " Lo más cercano: " + " · ".join(f"#{h['id']}: {h['texto']}" for h in cerca) if cerca else "")
+    hechos = [h for h in borrar if ctx.memoria.olvidar(h["id"])]
+    return f"Olvidado ({len(hechos)}): " + " · ".join(h["texto"][:120] for h in hechos[:12])
 
 
 # ======================= recordatorios =======================
@@ -647,9 +666,20 @@ async def ejecutar_comando(ctx, comando, timeout=60):
     return (r.stdout + ("\n[error] " + r.stderr if r.stderr else ""))[:8000] or f"(sin salida, código {r.returncode})"
 
 
+def _ruta_usuario(ruta: str) -> Path:
+    """«notas.txt» o «escritorio/proyecto 1» van al Escritorio de verdad (puede estar en OneDrive), no a la carpeta de JARVIS."""
+    p = Path(os.path.expandvars(os.path.expanduser(ruta)))
+    if p.is_absolute():
+        return p
+    from .agente import escritorio
+
+    partes = p.parts[1:] if p.parts and p.parts[0].lower() in ("escritorio", "desktop") else p.parts
+    return Path(escritorio(), *partes)
+
+
 @herramienta("listar_archivos", "Lista el contenido de una carpeta.", {"ruta": P("string", "Carpeta (por defecto el escritorio)")})
 async def listar_archivos(ctx, ruta=None):
-    p = Path(os.path.expandvars(os.path.expanduser(ruta or "~/Desktop")))
+    p = _ruta_usuario(ruta or "escritorio")
     if not p.exists():
         return "No existe esa ruta."
     filas = []
@@ -663,14 +693,14 @@ async def listar_archivos(ctx, ruta=None):
 
 @herramienta("leer_archivo", "Lee un archivo de texto del PC.", {"ruta": P("string", "Ruta del archivo")}, ["ruta"])
 async def leer_archivo(ctx, ruta):
-    p = Path(os.path.expandvars(os.path.expanduser(ruta)))
+    p = _ruta_usuario(ruta)
     return p.read_text(encoding="utf-8", errors="replace")[:8000]
 
 
 @herramienta("crear_carpeta", "Crea una carpeta (y las que falten en la ruta). Ej: escritorio/proyecto 1.",
              {"ruta": P("string", "Ruta completa de la carpeta")}, ["ruta"])
 async def crear_carpeta(ctx, ruta):
-    p = Path(os.path.expandvars(os.path.expanduser(ruta)))
+    p = _ruta_usuario(ruta)
     ya = p.is_dir()
     p.mkdir(parents=True, exist_ok=True)
     return f"{'Ya existía' if ya else 'Creada'} la carpeta {p}."
@@ -679,7 +709,7 @@ async def crear_carpeta(ctx, ruta):
 @herramienta("escribir_archivo", "Crea o sobrescribe un archivo de texto (.txt = bloc de notas) en el PC; crea solo las carpetas que falten.",
              {"ruta": P("string", "Ruta del archivo"), "contenido": P("string", "Contenido completo")}, ["ruta", "contenido"], peligrosa=True)
 async def escribir_archivo(ctx, ruta, contenido):
-    p = Path(os.path.expandvars(os.path.expanduser(ruta)))
+    p = _ruta_usuario(ruta)
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(contenido, encoding="utf-8")
     return f"Escrito {p} ({len(contenido)} caracteres)."
@@ -910,6 +940,11 @@ async def abrir_control_remoto(ctx):
 
     if not (REGISTRO.hay_control() or control_remoto.activo()):
         return "El control remoto está apagado. Ofrécele prenderlo con interruptor_control_remoto."
+    from .enlace import ENLACE
+    from .servidor import PANTALLAS
+
+    if not ENLACE.activo and "celular" not in PANTALLAS.values():
+        return "No hay ningún celular conectado: que abra JARVIS en el celular y lo pida otra vez."
     await ctx.difundir({"type": "control_remoto", "abrir": True})
     return ("Listo: en el celular quedó la pantalla del PC en vivo. Tocar = clic, mantener presionado = clic derecho, "
             "arrastrar con un dedo = arrastrar, dos dedos = rueda, botón ⌨ = teclado. Dilo en una frase corta.")
@@ -1036,9 +1071,9 @@ async def archivos_recibidos(ctx):
 async def guardar_en_pc(ctx, archivo=None, carpeta="Descargas"):
     from .enlace import ENLACE, cabeceras, hub
 
-    if not ENLACE.activo:
-        return "Este PC no está enlazado al cerebro; los archivos del celular llegan a través del servidor."
-    lista = await ENLACE.pedir("GET", "/api/archivos")
+    from . import archivos
+
+    lista = await ENLACE.pedir("GET", "/api/archivos") if ENLACE.activo else archivos.lista()
     if not lista:
         return "No hay archivos compartidos recientes."
     elegido = lista[0]
@@ -1056,6 +1091,14 @@ async def guardar_en_pc(ctx, archivo=None, carpeta="Descargas"):
     while final.exists():  # nunca sobrescribe
         final = destino / f"{Path(elegido['nombre']).stem} ({n}){Path(elegido['nombre']).suffix}"
         n += 1
+    if not ENLACE.activo:
+        import shutil
+
+        guardado = archivos.obtener(elegido["id"])
+        if not guardado:
+            return "Ese archivo ya no está."
+        await asyncio.to_thread(shutil.copyfile, guardado[0], final)
+        return f"Guardé «{elegido['nombre']}» en {final}."
     r = await ENLACE.http.get(hub() + elegido["url"], headers=cabeceras(), timeout=600)
     if r.status_code != 200:
         return "No pude descargar el archivo del cerebro."

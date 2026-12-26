@@ -183,11 +183,11 @@ let audio = null;
 async function hablar(texto) {
   if (!H.sonido || INCRUSTADO || !texto) { estado(""); return; }
   try {
-    const vel = Number(preferencia("velocidad", 20)) || 0;
+    const vel = Number(preferencia("velocidadVoz", 5)) || 0;
     const q = new URLSearchParams({ texto: texto.slice(0, 700), velocidad: (vel >= 0 ? "+" : "") + vel + "%" });
     if (preferencia("vozId", null)) q.set("voz_id", preferencia("vozId", null));
     const r = await fetch(`/api/tts?${q}`);
-    if (!r.ok) throw new Error();
+    if (!r.ok || r.status === 204) throw new Error();
     if (audio) audio.pause();
     audio = new Audio(URL.createObjectURL(await r.blob()));
     estado("hablando");
