@@ -891,6 +891,60 @@ async def editar_calendario(datos: dict = Body(...)):
     return {"mensaje": mensaje}
 
 
+# ---------- guardados: listas y dibujos ----------
+# shortcut: solo en el JARVIS que conversa; si vuelve a haber un cerebro aparte, pasarlos por ENLACE como el calendario
+@app.get("/guardados")
+async def pagina_guardados():
+    return FileResponse(config.WEB / "guardados.html", headers={"Cache-Control": "no-cache"})
+
+
+def _guardado_publico(g: dict) -> dict:
+    return {k: v for k, v in g.items() if k not in ("html", "anteriores")} | {"deshacer": bool(g.get("anteriores"))}
+
+
+@app.get("/api/guardados")
+async def ver_guardados():
+    from . import analisis, guardados
+
+    tableros = [{"id": t["id"], "tipo": "tablero", "titulo": t["titulo"], "actualizado": t.get("actualizado", 0)} for t in analisis.todos() if t["nodos"]]
+    return [_guardado_publico(g) for g in guardados.todos()] + tableros
+
+
+@app.post("/api/guardados")
+async def crear_guardado(datos: dict = Body(...)):
+    from . import guardados
+
+    return _guardado_publico(guardados.crear_lista(str(datos.get("titulo", "")))[0])
+
+
+@app.get("/api/guardados/{ident}")
+async def ver_guardado(ident: str):
+    from . import guardados
+
+    g = guardados.leer(ident)
+    return _guardado_publico(g) if g else JSONResponse({"error": "no existe"}, 404)
+
+
+@app.get("/api/guardados/{ident}/dibujo")
+async def dibujo_guardado(ident: str):
+    from . import guardados
+
+    g = guardados.leer(ident)
+    if not g or g["tipo"] != "visual":
+        return JSONResponse({"error": "no existe"}, 404)
+    return HTMLResponse(guardados.documento(g), headers={"Content-Security-Policy": guardados.CSP, "Cache-Control": "no-store"})
+
+
+@app.post("/api/guardados/{ident}")
+async def editar_guardado(ident: str, datos: dict = Body(...)):
+    from . import guardados
+
+    if datos.get("accion") == "borrar":
+        return {"ok": guardados.borrar(ident)}
+    g = guardados.editar(ident, datos)
+    return _guardado_publico(g) if g else JSONResponse({"error": "no existe"}, 404)
+
+
 # ---------- tableros de análisis («saca analíticas»): viven en el cerebro; el PC enlazado solo los pasa ----------
 @app.get("/tablero")
 async def pagina_tablero():

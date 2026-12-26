@@ -12,6 +12,7 @@ const ICONOS = {
   mudo: '<svg viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4zM22 9l-6 6M16 9l6 6"/></svg>',
   panel: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>',
   mas: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
+  guardados: '<svg viewBox="0 0 24 24"><path d="M4 6l1.5 1.5L8 5M4 13l1.5 1.5L8 12M4 20l1.5 1.5L8 19M12 6h8M12 13h8M12 20h8"/></svg>',
   calendario: '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>',
   ajustes: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
 };
@@ -523,7 +524,6 @@ function ponerMeta(d, m) {
 
 /* ---- lienzo visual: lo que JARVIS dibuja con mostrar_visual ---- */
 const ANCHO_LIENZO_LATERAL = 640;  // en el panel lateral la ventana se ensancha esto hacia el centro de la pantalla
-const plantillaLienzo = fetch("/static/lienzo.css").then((r) => r.text()).catch(() => "");
 
 // un tablero de análisis en el lienzo: es una página de JARVIS (se actualiza sola en vivo), no HTML de la IA
 function mostrarTablero(ev) {
@@ -538,33 +538,19 @@ function abrirPagina(url, titulo) {
   const marco = $("#lienzo-tablero");
   if (marco.getAttribute("src") !== url) marco.setAttribute("src", url);
   $("#lienzo-titulo").textContent = titulo;
-  $("#lienzo-marco").classList.add("oculto");
-  marco.classList.remove("oculto");
   document.body.classList.add("con-lienzo");
   $("#lienzo").setAttribute("aria-hidden", "false");
   if (LATERAL) avisarLienzo(ANCHO_LIENZO_LATERAL);
 }
 
-async function mostrarVisual(ev) {
-  if (ev.cerrar) return cerrarVisual();
-  const css = await plantillaLienzo;
-  $("#lienzo-titulo").textContent = ev.titulo || "";
-  // sin red ni acceso a la página: solo pinta lo que trae
-  $("#lienzo-tablero").classList.add("oculto");
-  $("#lienzo-marco").classList.remove("oculto");
-  $("#lienzo-marco").srcdoc = '<!doctype html><html lang="es"><head><meta charset="utf-8">' +
-    `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: blob:; font-src data:">` +
-    `<style>${css}</style></head><body>` +
-    '<svg width="0" height="0" style="position:absolute"><defs><marker id="flecha" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#00e5ff"/></marker></defs></svg>' +
-    `<main class="lienzo-contenido">${ev.html || ""}</main></body></html>`;
-  S.ultimoVisual = ev;
-  document.body.classList.add("con-lienzo");
-  $("#lienzo").setAttribute("aria-hidden", "false");
-  if (LATERAL) avisarLienzo(ANCHO_LIENZO_LATERAL);
+// listas y dibujos guardados: página de JARVIS que se pone al día sola (el dibujo va dentro, aislado)
+function mostrarGuardado(ev = {}) {
+  $("#lienzo-tablero").removeAttribute("src");  // pudo haber pasado a otra cosa dentro de la misma página: se abre de nuevo
+  abrirPagina(`/guardados?incrustado=1&id=${encodeURIComponent(ev.id || "")}`, ev.titulo || "Guardados");
 }
 
 function cerrarVisual() {
-  if (($("#lienzo-tablero").getAttribute("src") || "").startsWith("/calendario")) $("#lienzo-tablero").removeAttribute("src");  // deja de consultar la semana
+  if (/^\/(calendario|guardados)/.test($("#lienzo-tablero").getAttribute("src") || "")) $("#lienzo-tablero").removeAttribute("src");  // dejan de consultar
   document.body.classList.remove("con-lienzo");
   $("#lienzo").setAttribute("aria-hidden", "true");
   if (LATERAL) avisarLienzo(0);
@@ -726,12 +712,14 @@ function manejar(ev) {
       if (ev.activo) decir(ev.texto);
       return;
     case "visual":
-      mostrarVisual(ev);
-      if (!ev.cerrar) {  // en el registro queda un acceso para volver a verlo
-        const c = chip("◈ " + (ev.titulo || "Visual") + " · ver", "visual");
-        c.onclick = () => mostrarVisual(ev);
-      }
+      cerrarVisual();
       return;
+    case "guardado_mostrar": {
+      mostrarGuardado(ev);
+      const c = chip("◈ " + ev.titulo + " · ver", "visual");
+      c.onclick = () => mostrarGuardado(ev);
+      return;
+    }
     case "anuncio":
       burbuja("assistant", ev.texto);
       subtitulo(ev.texto);
@@ -1186,6 +1174,8 @@ function iniciarUI() {
   $("#btn-config").innerHTML = ICONOS.ajustes;
   $("#btn-calendario").innerHTML = ICONOS.calendario;
   $("#btn-calendario").onclick = () => mostrarCalendario();
+  $("#btn-guardados").innerHTML = ICONOS.guardados;
+  $("#btn-guardados").onclick = () => mostrarGuardado();
   $("#btn-panel").innerHTML = ICONOS.panel;
   $("#btn-nueva-sup").innerHTML = ICONOS.mas;
   $("#chk-hud").checked = S.hud;
@@ -1317,16 +1307,26 @@ async function archivosCompartidos() {
 
 /* ---- app instalable (PWA) ---- */
 let invitacionInstalar = null;
+const EN_CELULAR = /Android|iPhone|iPad/i.test(navigator.userAgent);
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
 addEventListener("beforeinstallprompt", (e) => {
   e.preventDefault();
   invitacionInstalar = e;
-  $("#btn-instalar").classList.remove("oculto");
-  if (/Android|iPhone/i.test(navigator.userAgent)) aviso("JARVIS", "Puedes instalarme como app: ⚙ → 📲 Instalar JARVIS como app.");
+  if (!EN_CELULAR) $("#btn-instalar").classList.remove("oculto");
 });
-addEventListener("appinstalled", () => { $("#btn-instalar").classList.add("oculto"); aviso("JARVIS", "Instalado. Ya estoy en tu pantalla de inicio."); });
-$("#btn-instalar").onclick = async () => {
-  if (!invitacionInstalar) return;
+// en el celular siempre está a la vista, aunque el navegador no ofrezca instalarla solo
+if (EN_CELULAR && !matchMedia("(display-mode: standalone)").matches && !navigator.standalone) {
+  $("#btn-instalar").classList.remove("oculto");
+  if (!guardado("sinInvitar", false)) $("#invitar-app").classList.remove("oculto");
+}
+$("#invitar-no").onclick = () => { guardar("sinInvitar", true); $("#invitar-app").classList.add("oculto"); };
+addEventListener("appinstalled", () => { $("#btn-instalar").classList.add("oculto"); $("#invitar-app").classList.add("oculto"); aviso("JARVIS", "Instalado. Ya estoy en tu pantalla de inicio."); });
+$("#btn-instalar").onclick = $("#invitar-si").onclick = async () => {
+  if (!invitacionInstalar) {
+    aviso("INSTALAR", /iPhone|iPad/i.test(navigator.userAgent) ? "En Safari: botón Compartir → «Agregar a inicio»."
+      : "En Chrome: menú ⋮ → «Instalar aplicación» (o «Agregar a pantalla principal»).");
+    return;
+  }
   invitacionInstalar.prompt();
   await invitacionInstalar.userChoice;
   invitacionInstalar = null;

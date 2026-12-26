@@ -100,7 +100,8 @@ ACCIONES = re.compile(r"\b(pon|ponme|reproduce|abre|ábreme|cierra|sube|baja|pau
 
 # Lo mismo con las IAs de la nube para guardar y borrar: a veces contestan «listo, anotado» sin haber llamado a nada
 ORDEN_MEMORIA = re.compile(r"\b(recuerda|recuerdes|acu[eé]rdate|gu[aá]rda\w*|memoriza\w*|an[oó]ta\w*|ap[uú]nta\w*|olv[ií]da\w*|olvides|"
-                           r"b[oó]rra\w*|elim[ií]na\w*|qu[ií]ta\w*)\b", re.I)
+                           r"b[oó]rra\w*|elim[ií]na\w*|qu[ií]ta\w*|t[aá]cha\w*|m[aá]rca\w*|agr[eé]ga\w*|a[ñn][aá]de\w*|"
+                           r"(haz|hazme|crea|cr[eé]ame|arma|[aá]rmame)\b.{0,20}\blista)\b", re.I)
 
 
 def modo_local() -> str:
@@ -128,6 +129,8 @@ Una pregunta normal («¿cómo funciona un satélite?») se responde normal, en 
 Nunca para charla o respuestas simples. Textos del panel: cortos, tipo HUD. Nunca inventes cifras.
 Orden: PRIMERO escribe tu respuesta hablada (1 o 2 frases con lo principal; no leas el panel) y en ese MISMO mensaje llama a
 'mostrar_visual'. Así hablas mientras se dibuja. Después de mostrarlo no repitas lo que ya dijiste.
+Todo lo que dibujas queda guardado. Si pide cambiar uno («agrégale…», «ponle…»), léelo con 'guardado_leer' y manda el HTML completo ya
+corregido en 'mostrar_visual' con «cambia» = su nombre. Una lista (compras, pendientes, qué llevar…) NO se dibuja: va en 'lista_crear'.
 Plantilla (el estilo HUD oscuro y cian ya está; escribe solo el contenido, sin <html>, <head> ni <style> general):
 - <h1>Título</h1><p class="sub">bajada</p> · <div class="rejilla"> con <section class="tarjeta"><h2>Sección</h2>…</section>
 - Medidor: <div class="medidor alerta" style="--v:72"><b>72%</b><span>CPU</span></div>  (colores: ok | alerta | critico)
@@ -191,9 +194,9 @@ class Agente:
                 vistos.add(h["id"])
                 lista.append(f"- (#{h['id']}) {h['texto']}")
         memorias = ("\nLo que sabes del usuario (memoria a largo plazo):\n" + "\n".join(lista[:28])) if lista else ""
-        from . import analisis, modos
+        from . import analisis, guardados, modos
 
-        memorias += modos.instruccion() + analisis.instruccion()
+        memorias += guardados.instruccion(consulta) + modos.instruccion() + analisis.instruccion()
         trato = config.tratamiento()
         nombre_u = config.usuario() or "tu usuario"
         if compacto:
@@ -371,7 +374,7 @@ class Agente:
                 insistido = True
                 mensajes += [{"role": "assistant", "content": fin["texto"]}, {"role": "user", "content":
                     "[Aviso automático, no lo menciones: no llamaste a ninguna herramienta, así que nada se guardó ni se borró. Si lo que pedí "
-                    "es guardar, borrar o quitar algo, llama ahora a la herramienta que corresponde; si no, repite tu respuesta.]"}]
+                    "es guardar, borrar, quitar algo o crear o cambiar una lista, llama ahora a la herramienta que corresponde; si no, repite tu respuesta.]"}]
                 await emit({"type": "reset"})
                 continue
             if not fin["llamadas"]:

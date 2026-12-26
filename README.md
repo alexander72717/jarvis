@@ -104,8 +104,10 @@ sigue permitiendo: `scripts/desplegar_casaos.ps1` (desde PowerShell) lo sube con
 1. En el `.env` del PC: `JARVIS_HOST=0.0.0.0`, una `JARVIS_CLAVE` larga y
    `JARVIS_CELULAR_URL=https://<pc>.<tailnet>.ts.net:8443`.
 2. HTTPS solo dentro de Tailscale (el micrófono del celular lo exige): `tailscale serve --bg --https=8443 http://127.0.0.1:8765`
-3. Clic derecho en la isla → **Conectar el celular** muestra en la conversación un QR de un solo uso (15 min). Con Tailscale encendido en
-   el celular, escanéalo y queda conectado. Solo funciona con el PC encendido.
+3. Clic derecho en la isla → **App para el celular (QR)**, o dile «¿dónde descargo la app?»: sale en la conversación un QR de un solo
+   uso (15 min). Con Tailscale encendido en el celular, escanéalo.
+4. En la página que se abre toca **Instalar** (también está en ⚙ → «Instalar JARVIS como app»; en iPhone, Safari → Compartir → «Agregar a
+   inicio»). Queda como una app más. Solo funciona con el PC encendido.
 
 **Archivos entre dispositivos** (pasan por el PC, dentro de Tailscale, y se borran a los 7 días):
 - PC → celular: «mándame al celular la factura que tengo en el escritorio» → aparece una tarjeta para descargarla.
@@ -119,6 +121,10 @@ Nada se abre en una página aparte: todo se ve dentro de JARVIS.
   medidores, diagramas, pasos o comparaciones. En el PC salen en el **visor**, dentro de la misma ventana de la
   conversación: se ensancha y lo muestra a la izquierda del chat (`scripts/jarvis_visor.py`), aislado, sin acceso a
   internet ni a nada más. ✕ o Esc lo cierran y la ventana vuelve a su tamaño; en la charla queda un «◈ … · ver».
+- **Listas**: «hazme una lista de compras con leche y pan», «ya compré la leche», «¿qué me falta?». Tienen casillas: también las marcas,
+  editas y completas a mano, en el PC y en el celular, y JARVIS sabe siempre cómo van.
+- **Todo queda guardado**: las listas y lo que dibuja. Se ve en el botón de listas de la conversación, y le puedes pedir «abre el
+  diagrama del ciclo del agua» o «agrégale un paso» (con *Deshacer* si no te gustó). Vive en `data/guardados/`.
 - Los **tableros de análisis** también se abren en el visor, con todo lo que hacen (mover, conectar, responderle).
 - El **calendario** de la semana se ve dentro de la misma conversación (el botón 📅 o «muéstrame la semana»): ahí
   agregas, marcas y quitas tareas. El **QR para el celular** aparece en la conversación.
@@ -218,7 +224,7 @@ habla o escucha, o lo que viene en menos de una hora; sin nada de eso queda en r
 estorbar, si el ratón solo pasa por encima se vuelve casi transparente y los clics llegan a lo que hay debajo; si lo dejas
 quieto encima medio segundo, crece con los controles de música y lo próximo de tu día. Un clic (o la tecla rombo) despliega debajo la
 conversación: una ventana propia de JARVIS, sin navegador, que se guarda sola cuando sigues con otra cosa. Clic derecho:
-dejarla abierta, conectar el celular o salir. Se aparta en juegos o presentaciones a pantalla completa. Toda la interfaz
+dejarla abierta, ver lo guardado, instalar la app del celular o salir. Se aparta en juegos o presentaciones a pantalla completa. Toda la interfaz
 va en grises con toques de color sutiles. Lo dibujan `scripts/jarvis_lateral.pyw`, `scripts/jarvis_isla.py` y
 `scripts/jarvis_conversacion.py`.
 
@@ -243,7 +249,7 @@ Lo que tienes que hacer tú: «anota para el viernes el examen», «todos los d�
 
 ## Copias de seguridad y registro
 
-Cada noche se guarda una copia de la memoria, los tableros, los modos, las tareas y las habilidades en `data/respaldos/` (las últimas 7, sin claves). El PC enlazado se trae también la del cerebro, así un disco dañado en el servidor no se lleva todo. Para restaurar, detén JARVIS y descomprime el `.zip` dentro de `data/`.
+Cada noche se guarda una copia de la memoria, las listas y dibujos, los tableros, los modos, las tareas y las habilidades en `data/respaldos/` (las últimas 7, sin claves). El PC enlazado se trae también la del cerebro, así un disco dañado en el servidor no se lleva todo. Para restaurar, detén JARVIS y descomprime el `.zip` dentro de `data/`.
 
 Pregunta «¿qué has hecho hoy?» para ver cada acción, desde dónde se pidió y si se autorizó.
 

@@ -105,8 +105,11 @@ def _corto(texto: str, maximo: int) -> str:
 
 
 # Mandar las 31 herramientas en cada petición cuesta ~2.400 tokens: se mandan solo las relevantes.
-NUCLEO = {"fecha_hora", "buscar_web", "calcular", "recordar", "olvidar", "buscar_memoria", "crear_recordatorio", "abrir", "cerrar", "estado_ia"}
+NUCLEO = {"fecha_hora", "buscar_web", "calcular", "recordar", "olvidar", "buscar_memoria", "crear_recordatorio", "abrir", "cerrar", "estado_ia",
+          "lista_crear", "lista_cambiar", "guardado_abrir"}
 GRUPOS = [
+    ({"guardados", "guardado_leer", "guardado_borrar", "mostrar_visual"}, ("lista", "guardad", "guardast", "diagrama", "dibuj", "esquema", "visual", "gráfic")),
+    ({"app_celular"}, ("app", "aplicación", "celular", "teléfono", "móvil", "apk", "descarg", "instal", "qr")),
     ({"proyecto_anotar", "proyecto_ver", "proyecto_resolver", "proyecto_quitar"}, ("proyecto", "en qué quedamos", "en que quedamos", "qué falta", "que falta",
       "pendiente", "decidimos", "cohete", "smurfit", "robot")),
     ({"calendario_agregar", "calendario_ver", "calendario_completar", "calendario_quitar", "calendario_mostrar"},
@@ -544,14 +547,19 @@ def metricas() -> dict:
 @herramienta("mostrar_visual", "Abre el lienzo visual (panel HUD pegado al chat) y dibuja ahí con HTML usando la plantilla: "
              "estado del PC, cómo funciona algo, diagramas, pasos, comparaciones, datos.",
              {"titulo": P("string", "Título corto del panel"),
-              "html": P("string", "Contenido HTML con las piezas de la plantilla (y SVG/script si hace falta)")}, ["titulo", "html"])
-async def mostrar_visual(ctx, titulo, html):
+              "html": P("string", "Contenido HTML con las piezas de la plantilla (y SVG/script si hace falta)"),
+              "cambia": P("string", "Solo para modificar uno ya guardado: su nombre (léelo antes con guardado_leer)")}, ["titulo", "html"])
+async def mostrar_visual(ctx, titulo, html, cambia=None):
+    from . import guardados
+
     if len(html) > 80000:
         return "El visual es demasiado grande; hazlo más simple."
+    viejo = guardados.buscar(cambia, "visual") if cambia else None
+    g = guardados.guardar_visual(titulo, html, viejo and viejo["id"])
     if not ctx.difundir:
-        return "Aquí no hay pantalla donde mostrarlo."
-    await ctx.difundir({"type": "visual", "titulo": titulo[:80], "html": html})
-    return (f"Mostrando «{titulo}» en el lienzo. Si ya hablaste antes de dibujar, cierra con algo cortísimo "
+        return "Quedó guardado, pero aquí no hay pantalla donde mostrarlo."
+    await guardados.mostrar(ctx, g)
+    return (f"Mostrando «{titulo}» en el lienzo; queda guardado y se puede reabrir o cambiar. Si ya hablaste antes de dibujar, cierra con algo cortísimo "
             "(«ahí se lo dejé en el panel») o nada nuevo; si no, di 1 o 2 frases con lo más importante. No leas el panel.")
 
 
@@ -950,6 +958,14 @@ async def abrir_control_remoto(ctx):
             "arrastrar con un dedo = arrastrar, dos dedos = rueda, botón ⌨ = teclado. Dilo en una frase corta.")
 
 
+@herramienta("app_celular", "Muestra en el PC el QR para poner la app de JARVIS en el celular: «¿dónde descargo la app?», «conecta mi celular».")
+async def app_celular(ctx):
+    if ctx.difundir:
+        await ctx.difundir({"type": "qr_celular"})
+    return ("El QR quedó en la conversación del PC. Se escanea con la cámara del celular, con Tailscale encendido; al abrirse sale el botón "
+            "«Instalar» y JARVIS queda como una app. También está en el clic derecho de la isla. Dilo en dos frases.")
+
+
 @herramienta("cerrar_control_remoto", "Cierra el panel de control remoto del celular.")
 async def cerrar_control_remoto(ctx):
     if ctx.difundir:
@@ -1107,4 +1123,4 @@ async def guardar_en_pc(ctx, archivo=None, carpeta="Descargas"):
 
 
 # herramientas que viven en su propio módulo (se registran al importarlas)
-from . import analisis, calendario, claude_code, mejora, enfoque, escritorio, habilidades, impresion3d, modos, notion, piezas, proyectos, registro, respaldo, tareas, vigilancias  # noqa: E402,F401
+from . import analisis, calendario, claude_code, guardados, mejora, enfoque, escritorio, habilidades, impresion3d, modos, notion, piezas, proyectos, registro, respaldo, tareas, vigilancias  # noqa: E402,F401

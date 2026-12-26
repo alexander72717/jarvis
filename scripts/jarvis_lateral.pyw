@@ -127,7 +127,8 @@ class Lateral:
     def menu(self, e):
         m = tk.Menu(self.raiz, tearoff=0, bd=0, font=("Segoe UI", 10))
         m.add_command(label=("✓  " if self.prefs["fijo"] else "     ") + "Dejar la conversación abierta", command=self.alternar_fijo)
-        m.add_command(label="     Conectar el celular", command=lambda: (self.mostrar(), self.conv.mostrar_qr()))
+        m.add_command(label="     Listas y diagramas guardados", command=lambda: (self.mostrar(), self.conv.abrir_guardado()))
+        m.add_command(label="     App para el celular (QR)", command=lambda: (self.mostrar(), self.conv.mostrar_qr()))
         m.add_separator()
         m.add_command(label="     Salir de JARVIS", command=self.salir)
         m.tk_popup(e.x_root, e.y_root)

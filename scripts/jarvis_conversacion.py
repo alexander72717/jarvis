@@ -26,7 +26,6 @@ import urllib.parse
 import urllib.request
 import uuid
 import subprocess
-from html import escape
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageTk
@@ -42,7 +41,7 @@ C = {"fondo": "#1f1f1f", "caja": "#2a2a2a", "borde": "#3a3a3a", "texto": "#ecece
      "tinte": "#9fb4cc", "usuario": "#a9bcd0", "menta": "#c4e8d4", "ambar": "#d9c7a4", "rojo": "#cf8a8a"}
 ESTADOS = {"espera": (172, 178, 186), "escuchando": (196, 232, 212), "pensando": (214, 196, 162), "hablando": (180, 200, 226),
            "error": (206, 122, 122)}
-ICONO = {"mic": "", "enviar": "", "nueva": "", "calendario": "", "voz": "", "mudo": "", "parar": ""}
+ICONO = {"mic": "", "enviar": "", "nueva": "", "guardados": "\ue8fd", "calendario": "", "voz": "", "mudo": "", "parar": ""}
 FIN_FRASE = re.compile(r"(.+?[.!?…])\s+", re.S)  # con espacio después: «16:47» o «3.5» no cortan la frase
 
 
@@ -118,6 +117,7 @@ class Conversacion:
         self.silencio = False
         self.sin_audifonos = False  # ya se avisó que se responde por escrito
         self._tope = None
+        self.visor = None
         self.t0 = time.time()
 
         v = self.v = tk.Toplevel(raiz)
@@ -141,6 +141,7 @@ class Conversacion:
         self.fondo_img = self._redondeado(self.W, self.H, round(24 * e), C["fondo"], C["borde"])
         self.fondo_id = self.c.create_image(0, 0, image=self.fondo_img, anchor="nw")
         # barra de arriba: nueva conversación, calendario, voz
+        self.btn_guardados = self._icono(self.W - 138 * e, 26 * e, "guardados", self.alternar_guardados)
         self.btn_nueva = self._icono(self.W - 104 * e, 26 * e, "nueva", self.nueva)
         self.btn_cal = self._icono(self.W - 70 * e, 26 * e, "calendario", self.alternar_calendario)
         self.btn_voz = self._icono(self.W - 36 * e, 26 * e, "voz", self.alternar_mudo)
@@ -197,7 +198,7 @@ class Conversacion:
         if self.W not in self._fondos:
             self._fondos[self.W] = self._redondeado(self.W, self.H, round(24 * e), C["fondo"], C["borde"])
         self.c.itemconfigure(self.fondo_id, image=self._fondos[self.W])
-        for item, desde_derecha in ((self.btn_nueva, 104), (self.btn_cal, 70), (self.btn_voz, 36)):
+        for item, desde_derecha in ((self.btn_guardados, 138), (self.btn_nueva, 104), (self.btn_cal, 70), (self.btn_voz, 36)):
             self.c.coords(item, self.W - desde_derecha * e, 26 * e)
         self.orbe_c = (dx + self.CW / 2, 74 * e)
         y = self.H - 74 * e
@@ -597,10 +598,13 @@ class Conversacion:
             self._enlace(f"◈ {ev.get('titulo') or 'Análisis'} · ver", lambda: self.abrir_visor(ev.get("titulo") or "Análisis", url=url))
         elif tipo == "visual" and ev.get("cerrar"):
             self.cerrar_visor()
-        elif tipo == "visual":
+        elif tipo == "guardado_mostrar":
             self.abrir()
-            self.abrir_visual(ev)
-            self._enlace(f"◈ {ev.get('titulo') or 'Visual'} · ver", lambda: self.abrir_visual(ev))
+            self.abrir_guardado(ev["id"], ev["titulo"])
+            self._enlace(f"◈ {ev['titulo']} · ver", lambda: self.abrir_guardado(ev["id"], ev["titulo"]))
+        elif tipo == "qr_celular":
+            self.abrir()
+            self.mostrar_qr()
         elif tipo == "_visor":
             self._incrustar(ev["hwnd"], ev["proceso"])
         elif tipo == "_qr":
@@ -608,7 +612,7 @@ class Conversacion:
                 self.escribir(ev["error"], "nota")
             else:
                 self.qr_img = tk.PhotoImage(data=ev["png"])  # se guarda: sin referencia, tk borra la imagen
-                self.escribir("Escanéalo con la cámara del celular (con Tailscale encendido). Vale 15 minutos y una sola vez.", "aviso")
+                self.escribir("Esta es la app para el celular: escanéalo con la cámara (con Tailscale encendido) y toca «Instalar». Vale 15 minutos y una sola vez.", "aviso")
                 self.t.configure(state="normal")
                 self.t.insert("end", "\n")
                 self.t.image_create("end", image=self.qr_img, padx=round(8 * self.e), pady=round(6 * self.e))
@@ -664,7 +668,7 @@ class Conversacion:
         self.t.configure(state="disabled")
 
     # ---------- el visor: visuales y tableros al lado de la conversación, sin navegador ----------
-    def abrir_visor(self, titulo: str, url: str | None = None, archivo: Path | None = None):
+    def abrir_visor(self, titulo: str, url: str):
         """Lo que no es texto (visuales, tableros) se ve aquí mismo: la ventana se ensancha y a la izquierda del chat
         aparece el visor (el motor web de Windows, incrustado en esta ventana)."""
         self.cerrar_visor(encoger=False)
@@ -678,7 +682,7 @@ class Conversacion:
         # nace fuera de la pantalla y en cuanto avisa cuál es su ventana, se mete en el marco
         orden = [str(RAIZ / ".venv" / "Scripts" / "pythonw.exe"), str(RAIZ / "scripts" / "jarvis_visor.py"), "--titulo", titulo,
                  "--incrustado", "--x", "-6000", "--y", "0", "--ancho", str(round(w / e)), "--alto", str(round(h / e))]
-        orden += ["--url", url] if url else ["--archivo", str(archivo)]
+        orden += ["--url", url]
         self.visor = subprocess.Popen(orden, cwd=RAIZ, creationflags=0x08000000, stdout=subprocess.PIPE, text=True)
         visor = self.visor
 
@@ -707,6 +711,12 @@ class Conversacion:
             user32.MoveWindow(hwnd, 0, 0, w, h, True)
             r = round(32 * self.e)  # esquinas redondas, como la ventana que lo contiene
             user32.SetWindowRgn(hwnd, ctypes.windll.gdi32.CreateRoundRectRgn(0, 0, w + 1, h + 1, r, r), True)
+
+    def alternar_guardados(self):
+        if self.visor and self.visor.poll() is None:
+            self.cerrar_visor()
+        else:
+            self.abrir_guardado()
 
     def cerrar_visor(self, encoger: bool = True):
         visor = getattr(self, "visor", None)
@@ -760,33 +770,9 @@ class Conversacion:
         self.ocultar_calendario()
         threading.Thread(target=traer, daemon=True).start()
 
-    def abrir_visual(self, ev: dict):
-        """Lo que JARVIS dibuja se ve en el visor, sin red ni acceso a nada (igual que antes en el lienzo)."""
-        try:
-            css = (RAIZ / "web" / "lienzo.css").read_text(encoding="utf-8")
-        except OSError:
-            css = ""
-        dentro = ('<!doctype html><html lang="es"><head><meta charset="utf-8">'
-                  "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; "
-                  "script-src 'unsafe-inline'; img-src data: blob:; font-src data:\">"
-                  f"<style>{css}</style></head><body><main class=\"lienzo-contenido\">{ev.get('html') or ''}</main></body></html>")
-        # en un marco aislado (sin acceso a la página que lo abre ni a cambiar de dirección), como antes en el lienzo
-        titulo = escape(ev.get("titulo") or "JARVIS")
-        html = ('<!doctype html><html lang="es"><head><meta charset="utf-8">'
-                f"<title>{titulo}</title><style>html,body{{margin:0;height:100%;background:#1f1f1f;color:#ececec;"
-                "font:600 12px 'Segoe UI',sans-serif;display:flex;flex-direction:column}"
-                "header{display:flex;align-items:center;padding:12px 14px 10px 18px;letter-spacing:.2em;text-transform:uppercase;color:#a9bed4}"
-                "header b{flex:1;font-weight:600}button{border:0;background:none;color:#9a9a9a;font-size:15px;width:30px;height:30px;"
-                "border-radius:8px;cursor:pointer}button:hover{background:#2e2e2e;color:#fff}"
-                "iframe{border:0;flex:1;width:100%}</style></head><body>"
-                f'<header><b>{titulo}</b><button title="Cerrar (Esc)" onclick="window.close()">✕</button></header>'
-                f'<iframe sandbox="allow-scripts" srcdoc="{escape(dentro, quote=True)}"></iframe></body></html>')
-        for viejo in Path(tempfile.gettempdir()).glob("jarvis_visual_*.html"):
-            if time.time() - viejo.stat().st_mtime > 3600:
-                viejo.unlink(missing_ok=True)
-        ruta = Path(tempfile.gettempdir()) / f"jarvis_visual_{uuid.uuid4().hex[:6]}.html"
-        ruta.write_text(html, encoding="utf-8")
-        self.abrir_visor(ev.get("titulo") or "Visual", archivo=ruta)
+    def abrir_guardado(self, ident: str = "", titulo: str = "Guardados"):
+        """Una lista o un dibujo guardado (sin id, todos)."""
+        self.abrir_visor(titulo, self.url + "/guardados?id=" + urllib.parse.quote(ident))
 
     # ---------- escribir y hablarle ----------
     def enviar(self, texto: str | None = None):

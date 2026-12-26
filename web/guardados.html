@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#131313">
+<title>JARVIS · Guardados</title>
+<link rel="icon" href="/static/jarvis.png">
+<style>
+:root { color-scheme: dark; --fondo: #131313; --caja: #1a1a1a; --linea: rgba(255, 255, 255, .08); --texto: #f0f0f0; --tenue: #9a9a9a; --acento: #a9bed4; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--fondo); color: var(--texto); font: 15px/1.4 Inter, "Segoe UI", system-ui, sans-serif; }
+body { display: flex; flex-direction: column; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--acento); outline-offset: 1px; }
+.cab { display: flex; align-items: center; gap: 6px; padding: 14px 16px 10px; }
+.cab input, .cab h1 { flex: 1; min-width: 0; margin: 0; padding: 4px 6px; border: 0; border-radius: 8px; background: none; font-size: 17px; font-weight: 600; }
+.cab input:hover, .cab input:focus { background: var(--caja); }
+.boton { flex: none; height: 34px; min-width: 34px; padding: 0 11px; border: 0; border-radius: 10px; background: var(--caja); font-size: 13px; }
+.boton:hover { background: #262626; }
+.boton.si { background: var(--acento); color: #1c1c1c; font-weight: 600; }
+main { flex: 1; min-height: 0; overflow: auto; padding: 0 16px 16px; }
+main iframe { display: block; width: 100%; height: 100%; border: 0; border-radius: 14px; background: #0e0e0e; }
+.avance { height: 4px; margin: 2px 6px 12px; border-radius: 4px; background: var(--caja); overflow: hidden; }
+.avance i { display: block; height: 100%; border-radius: 4px; background: var(--acento); transition: width .25s; }
+.item { display: flex; align-items: center; gap: 10px; padding: 4px 6px; border-radius: 10px; }
+.item:hover { background: var(--caja); }
+.item input[type=checkbox] { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--acento); }
+.item input[type=text] { flex: 1; min-width: 0; padding: 7px 4px; border: 0; border-radius: 6px; background: none; }
+.item.hecho input[type=text] { color: var(--tenue); text-decoration: line-through; }
+.item button { flex: none; font-size: 18px; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--tenue); }
+.item button:hover { background: rgba(255, 255, 255, .08); color: var(--texto); }
+form { display: flex; gap: 8px; padding: 0 16px 14px; }
+form input { flex: 1; min-width: 0; padding: 10px 14px; border: 0; border-radius: 14px; background: var(--caja); }
+h2 { margin: 18px 6px 8px; color: var(--tenue); font-size: 13px; font-weight: 600; }
+.ficha { display: flex; width: 100%; align-items: center; gap: 10px; margin-bottom: 6px; padding: 12px 14px; border: 0; border-radius: 14px; background: var(--caja); text-align: left; }
+.ficha:hover { background: #222; }
+.ficha b { flex: 1; min-width: 0; font-weight: 500; overflow-wrap: anywhere; }
+.ficha small, .vacio { color: var(--tenue); font-size: 13px; }
+.vacio { padding: 20px 6px; }
+@media (max-width: 760px) { .cab { flex-wrap: wrap; } .item button, .boton { min-width: 40px; height: 40px; } }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header class="cab" id="cab"></header>
+<main id="cuerpo"></main>
+<form id="nuevo"><input id="texto" autocomplete="off" maxlength="300" required><button class="boton" style="height:auto">Agregar</button></form>
+<script>
+"use strict";
+const $ = (s) => document.querySelector(s);
+const PARAMS = new URLSearchParams(location.search);
+const INCRUSTADO = PARAMS.has("incrustado");
+let id = PARAMS.get("id") || "", ultima = "", borrando = false;
+
+function crear(etiqueta, clase, texto) {
+  const e = document.createElement(etiqueta);
+  if (clase) e.className = clase;
+  if (texto !== undefined) e.textContent = texto;
+  return e;
+}
+
+function boton(texto, nombre, accion, clase = "boton") {
+  const b = crear("button", clase, texto);
+  b.type = "button"; b.title = nombre; b.setAttribute("aria-label", nombre); b.onclick = accion;
+  return b;
+}
+
+async function pedir(ruta, datos) {
+  const r = await fetch("/api/guardados" + ruta, datos && { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(datos) }).catch(() => null);
+  return r && { ok: r.ok, estado: r.status, texto: await r.text() };
+}
+
+async function cambiar(datos) {
+  const r = await pedir("/" + id, datos);
+  if (r && r.ok) { ultima = r.texto; pintar(); } else cargar(true);
+}
+
+function ir(nuevo) { id = nuevo; ultima = ""; borrando = false; $("#cuerpo").replaceChildren(); $("#texto").value = ""; cargar(); }
+
+function cabecera(g) {
+  const cab = $("#cab"), cerrar = INCRUSTADO ? [] : [boton("✕", "Cerrar", () => window.close())];
+  if (!g) return cab.replaceChildren(crear("h1", "", "Guardados"), ...cerrar);
+  const volver = boton("‹", "Ver todo lo guardado", () => ir(""));
+  if (borrando) {
+    return cab.replaceChildren(volver, crear("h1", "", "¿Borrar del todo?"),
+      boton("Sí, borrar", "Borrar", async () => { await pedir("/" + id, { accion: "borrar" }); ir(""); }, "boton si"),
+      boton("No", "No borrar", () => { borrando = false; pintar(); }));
+  }
+  const titulo = crear("input");
+  titulo.value = g.titulo; titulo.maxLength = 80; titulo.setAttribute("aria-label", "Nombre");
+  titulo.onchange = () => cambiar({ accion: "titulo", texto: titulo.value });
+  titulo.onkeydown = (e) => { if (e.key === "Enter") titulo.blur(); };
+  const extra = [];
+  if (g.deshacer) extra.push(boton("Deshacer", "Volver a la versión anterior del dibujo", () => cambiar({ accion: "deshacer" })));
+  if ((g.items || []).some((i) => i.hecho)) extra.push(boton("Quitar hechos", "Quitar de la lista lo ya marcado", () => cambiar({ accion: "quitar_hechos" })));
+  cab.replaceChildren(volver, titulo, ...extra, boton("Borrar", "Borrar", () => { borrando = true; pintar(); }), ...cerrar);
+}
+
+function fila(i) {
+  const f = crear("div", "item" + (i.hecho ? " hecho" : "")), marca = crear("input"), texto = crear("input");
+  marca.type = "checkbox"; marca.checked = i.hecho; marca.setAttribute("aria-label", "Hecho: " + i.texto);
+  marca.onchange = () => cambiar({ accion: "marcar", item: i.id, hecho: marca.checked });
+  texto.type = "text"; texto.value = i.texto; texto.maxLength = 300; texto.setAttribute("aria-label", "Elemento");
+  texto.onchange = () => cambiar({ accion: "texto", item: i.id, texto: texto.value });
+  texto.onkeydown = (e) => { if (e.key === "Enter") texto.blur(); };
+  f.append(marca, texto, boton("×", "Quitar " + i.texto, () => cambiar({ accion: "quitar", item: i.id }), ""));
+  return f;
+}
+
+function pintar() {
+  const datos = JSON.parse(ultima), cuerpo = $("#cuerpo"), nuevo = $("#nuevo");
+  cabecera(id ? datos : null);
+  nuevo.hidden = Boolean(id) && datos.tipo !== "lista";
+  $("#texto").placeholder = id ? "Agregar a la lista…" : "Nombre de una lista nueva…";
+  if (!id) {
+    const fichas = ["lista", "visual", "tablero"].flatMap((tipo) => {
+      const suyos = datos.filter((g) => g.tipo === tipo);
+      if (!suyos.length) return [];
+      return [crear("h2", "", { lista: "Listas", visual: "Diagramas y visuales", tablero: "Tableros de análisis" }[tipo]), ...suyos.map((g) => {
+        const f = boton("", g.titulo, () => {
+          if (tipo === "tablero") location.href = `/tablero?id=${encodeURIComponent(g.id)}${INCRUSTADO ? "&incrustado=1" : ""}`;
+          else ir(g.id);
+        }, "ficha");
+        const cuando = new Date(g.actualizado * 1000).toLocaleDateString("es", { day: "numeric", month: "short" });
+        f.append(crear("b", "", g.titulo), crear("small", "", g.items ? `${g.items.filter((i) => i.hecho).length} de ${g.items.length}` : cuando));
+        return f;
+      })];
+    });
+    return cuerpo.replaceChildren(...(fichas.length ? fichas : [crear("p", "vacio", "Aquí quedan tus listas y lo que JARVIS dibuja. Dile «hazme una lista de compras» o crea una abajo.")]));
+  }
+  if (datos.tipo === "visual") {  // el dibujo va aislado: sin red ni acceso a esta página
+    const src = `/api/guardados/${encodeURIComponent(id)}/dibujo?v=${datos.actualizado}`;
+    if (cuerpo.querySelector("iframe")?.getAttribute("src") === src) return;
+    const marco = crear("iframe");
+    marco.setAttribute("sandbox", "allow-scripts"); marco.title = datos.titulo; marco.src = src;
+    return cuerpo.replaceChildren(marco);
+  }
+  const hechos = datos.items.filter((i) => i.hecho).length, avance = crear("div", "avance"), barra = crear("i");
+  barra.style.width = (datos.items.length ? 100 * hechos / datos.items.length : 0) + "%";
+  avance.append(barra);
+  cuerpo.replaceChildren(avance, ...(datos.items.length ? datos.items.map(fila) : [crear("p", "vacio", "Está vacía. Escribe abajo o díselo a JARVIS.")]));
+}
+
+async function cargar(forzar) {
+  const pedido = id, r = await pedir(id ? "/" + id : "");
+  if (!r || pedido !== id) return;
+  if (r.estado === 404) return ir("");  // la borraron
+  if (!r.ok || (r.texto === ultima && !forzar)) return;
+  ultima = r.texto;
+  pintar();
+}
+
+$("#nuevo").onsubmit = async (e) => {
+  e.preventDefault();
+  const texto = $("#texto").value.trim();
+  if (!texto) return;
+  $("#texto").value = "";
+  if (id) await cambiar({ accion: "agregar", texto });
+  else { const r = await pedir("", { titulo: texto }); if (r && r.ok) ir(JSON.parse(r.texto).id); }
+  $("#texto").focus();
+};
+addEventListener("keydown", (e) => { if (e.key === "Escape" && !INCRUSTADO) window.close(); });
+// lo que se cambia por voz aparece solo; sin repintar mientras se escribe o se decide algo
+setInterval(() => { if (!document.hidden && !borrando && !document.activeElement.closest(".item, .cab input")) cargar(); }, 2500);
+cargar();
+</script>
+</body>
+</html>

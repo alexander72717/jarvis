@@ -4,7 +4,7 @@ dibuja JARVIS y los tableros de análisis), dentro de la misma ventana de la con
 Usa el motor web que ya trae Windows (WebView2) a través de pywebview: no es una ventana de Edge ni comparte nada con él.
 Lo abre scripts/jarvis_conversacion.py como un proceso aparte (pywebview necesita su propio bucle): con --incrustado avisa
 cuál es su ventana y la conversación la mete dentro de la suya, a la izquierda del chat. Se cierra al guardarse.
-    pythonw jarvis_visor.py --url http://... | --archivo visual.html  --titulo T --x X --y Y --ancho W --alto H
+    pythonw jarvis_visor.py --url http://... --titulo T --x X --y Y --ancho W --alto H
 (posición y tamaño en píxeles lógicos, a escala 100 %: pywebview los ajusta a la escala de la pantalla)
 """
 import argparse
@@ -52,7 +52,6 @@ def preparar(ventana, incrustado: bool):
 def main():
     a = argparse.ArgumentParser()
     a.add_argument("--url")
-    a.add_argument("--archivo")
     a.add_argument("--titulo", default="JARVIS")
     a.add_argument("--sin-foco", action="store_true", help="para pruebas: se muestra sin quitarle el foco a nadie")
     a.add_argument("--incrustado", action="store_true", help="avisa su ventana para que la conversación la meta dentro de la suya")
@@ -60,7 +59,7 @@ def main():
         a.add_argument(f"--{n}", type=int, required=True)
     args = a.parse_args()
     api = Api()
-    destino = args.url or Path(args.archivo).resolve().as_uri()
+    destino = args.url
     ventana = webview.create_window(args.titulo, destino, x=args.x, y=args.y, width=args.ancho, height=args.alto,
                                     frameless=True, on_top=not args.incrustado, easy_drag=False, background_color="#1f1f1f", js_api=api,
                                     focus=not args.sin_foco)

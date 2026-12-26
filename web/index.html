@@ -37,11 +37,14 @@
   <div class="acciones-sup">
     <button id="btn-panel" class="icono solo-limpio" title="Sistema e IAs"></button>
     <button id="btn-nueva-sup" class="icono solo-limpio" title="Conversación nueva"></button>
+    <button id="btn-guardados" class="icono" title="Listas y diagramas guardados" aria-label="Listas y diagramas guardados"></button>
     <button id="btn-calendario" class="icono" title="Calendario de la semana" aria-label="Calendario de la semana"></button>
     <button id="btn-silencio" class="icono" title="Voz de JARVIS (activar/silenciar)"></button>
     <button id="btn-config" class="icono" title="Ajustes"></button>
   </div>
 </header>
+
+<div id="invitar-app" class="invitar-app oculto"><span>Pon JARVIS como app en este celular</span><button id="invitar-si">Instalar</button><button id="invitar-no" aria-label="Ahora no">✕</button></div>
 
 <main class="rejilla">
   <aside class="col izq">
@@ -101,9 +104,8 @@
 <!-- lienzo visual: lo que JARVIS dibuja con mostrar_visual (marco aislado, sin red) -->
 <aside id="lienzo" class="lienzo" aria-hidden="true">
   <div class="lienzo-cab"><span class="lienzo-punto"></span><b id="lienzo-titulo"></b><button id="lienzo-cerrar" title="Cerrar">✕</button></div>
-  <iframe id="lienzo-marco" sandbox="allow-scripts" title="Lienzo de JARVIS"></iframe>
-  <!-- un tablero de análisis («saca analíticas»): es página propia de JARVIS, no HTML de la IA -->
-  <iframe id="lienzo-tablero" class="oculto" title="Tablero de análisis"></iframe>
+  <!-- siempre una página propia de JARVIS; el HTML de la IA va dentro de /guardados, en su propio marco aislado -->
+  <iframe id="lienzo-tablero" title="Lienzo de JARVIS"></iframe>
 </aside>
 
 <!-- control remoto: la pantalla del PC en vivo para usarla como táctil desde el celular -->
@@ -194,7 +196,7 @@
     <button id="btn-control-sw" class="oculto"></button>
     <button id="btn-control" class="oculto">Controlar el PC desde aquí</button>
     <button id="btn-instalar" class="oculto">Instalar JARVIS como app</button>
-    <button id="btn-celular">Conectar el celular</button>
+    <button id="btn-celular">App para el celular (QR)</button>
     <div id="qr-celular" class="oculto"></div>
   </div>
   <details>
