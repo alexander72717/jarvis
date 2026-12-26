@@ -41,7 +41,7 @@ hardware ni mueve archivos sin que se pida; los puertos seriales no se abren sol
 - [x] 18. Bitácora de un proyecto para la feria, con evidencia
 - [x] 19. Buscar en todo lo que hemos hablado
 - [x] 20. Modo exposición: el celular pasa las diapositivas
-- [ ] 21. Que cualquier programa avise a la isla al terminar
+- [x] 21. Que cualquier programa avise a la isla al terminar
 
 ## Cierre
 - [ ] Revisión final con varios agentes, prueba completa en vivo, README y resumen
