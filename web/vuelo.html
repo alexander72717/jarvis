@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#131313">
+<title>JARVIS · Cohete</title>
+<link rel="icon" href="/static/jarvis.png">
+<link rel="stylesheet" href="/static/pagina.css">
+<style>
+.horas { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 6px; margin-top: 10px; }
+.hora { display: block; min-height: 58px; padding: 6px 4px; text-align: center; border-radius: 12px; border-bottom: 3px solid var(--bien); font-variant-numeric: tabular-nums; }
+.hora b { display: block; font-weight: 600; } .hora.n1 { border-color: var(--aviso); } .hora.n2 { border-color: var(--mal); opacity: .75; }
+.hora[aria-pressed=true] { background: #353535 !important; opacity: 1; }
+.leyenda span::before { content: "●"; margin: 0 5px 0 10px; color: var(--bien); } .leyenda .n1::before { color: var(--aviso); } .leyenda .n2::before { color: var(--mal); }
+label { flex: 1 1 100px; color: var(--tenue); font-size: 13px; }
+svg { display: block; width: 100%; height: 150px; margin-top: 10px; } svg text { fill: var(--tenue); font-size: 11px; }
+li { margin: 6px 0; overflow-wrap: anywhere; } ul { padding-left: 20px; margin: 6px 0; }
+.mal li::marker { color: var(--mal); }
+</style>
+</head>
+<body><main><h1>Cohete</h1>
+<h2>¿Cuándo se puede lanzar?</h2>
+<form class="tarjeta" id="donde"><div class="fila" style="align-items:end"><label style="flex-basis:100%">Municipio<input name="lugar" maxlength="80" placeholder="Donde estás ahora"></label>
+<label>Altura (m)<input name="altura" type="number" min="1" max="30000" value="200"></label><label>Baja a (m/s)<input name="descenso" type="number" min="0.5" max="50" step="any" value="5"></label><button class="si">Mirar</button></div></form>
+<div id="dias" aria-live="polite"></div>
+<h2>¿El registro quedó sano?</h2>
+<label class="boton" style="width:100%;color:var(--texto);font-size:15px" for="csv" tabindex="0" id="elegir">📄 Elegir el CSV del vuelo o de la prueba</label><input id="csv" type="file" accept=".csv,.txt" hidden>
+<div class="tarjeta" id="informe" hidden style="margin-top:8px" aria-live="polite"></div></main>
+<script>
+"use strict";
+const $ = (s) => document.querySelector(s);
+const crea = (tag, clase, texto) => { const e = document.createElement(tag); if (clase) e.className = clase; if (texto != null) e.textContent = texto; return e; };
+const pedir = async (ruta, datos) => {
+  try { const r = await fetch(ruta, { method: "POST", ...(datos instanceof FormData ? { body: datos } : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(datos) }) }); return await r.json(); }
+  catch { return { error: "Sin conexión con JARVIS." }; }
+};
+try { for (const [k, v] of Object.entries(JSON.parse(localStorage.getItem("cohete") || "{}"))) if ($("#donde")[k]) $("#donde")[k].value = v; } catch { /* sin memoria del navegador, se escribe otra vez */ }
+async function mirar() {
+  const datos = Object.fromEntries(new FormData($("#donde"))); try { localStorage.setItem("cohete", JSON.stringify(datos)); } catch { /* igual funciona */ }
+  $("#dias").replaceChildren(crea("p", "tenue", "Mirando el pronóstico…"));
+  const d = await pedir("/api/vuelo/ventana", datos);
+  if (d.error) return $("#dias").replaceChildren(crea("p", "tenue", d.error));
+  const ley = crea("p", "tenue leyenda", d.lugar); ley.append(crea("span", "", "bien"), crea("span", "n1", "con cuidado"), crea("span", "n2", "no"));
+  $("#dias").replaceChildren(ley, ...d.dias.map((dia) => {
+    const t = crea("div", "tarjeta"), nivel = Math.min(...dia.horas.map((h) => h.nivel)), nota = crea("p", "tenue"), rejilla = crea("div", "horas"); nota.style.marginBottom = 0;
+    t.append(crea("b", "", dia.dia[0].toUpperCase() + dia.dia.slice(1)), crea("div", "tenue", nivel === 2 ? "No se debería lanzar" : `${nivel ? "Con cuidado" : "Bien"} de ${dia.mejores}`), rejilla, nota);
+    rejilla.append(...dia.horas.map((h) => {
+      const b = crea("button", `hora n${h.nivel}`); b.type = "button"; b.append(crea("b", "", h.hora), crea("small", "", h.viento == null ? "—" : `${Math.round(h.viento)} km/h`)); b.setAttribute("aria-label", `${h.hora}, ${["bien", "con cuidado", "no"][h.nivel]}, viento ${h.viento} km/h`);
+      b.onclick = () => { rejilla.querySelectorAll("[aria-pressed]").forEach((x) => x.removeAttribute("aria-pressed")); b.setAttribute("aria-pressed", "true"); nota.textContent = `${h.hora}: ${h.cielo}, ráfagas ${h.rafagas} km/h, se iría unos ${h.deriva} m bajando.${h.razones.length ? " Ojo: " + h.razones.join(", ") + "." : ""}`; };
+      return b;
+    })); return t;
+  }), crea("p", "tenue", "Es un pronóstico: mide el viento en el sitio y sigue las normas del lugar."));
+}
+$("#donde").onsubmit = (e) => { e.preventDefault(); mirar(); };
+function grafica(t, y, nombre, u, huecos) {
+  const NS = "http://www.w3.org/2000/svg", s = document.createElementNS(NS, "svg"), W = 640, H = 150, fin = t[t.length - 1] || 1, vs = y.filter((v) => v != null), max = Math.max(...vs, 1), min = Math.min(...vs, 0);
+  const X = (v) => 4 + v / fin * (W - 8), Y = (v) => H - 20 - (v - min) / (max - min) * (H - 44), pon = (tag, a, texto) => { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); if (texto) e.textContent = texto; s.append(e); };
+  s.setAttribute("viewBox", `0 0 ${W} ${H}`); s.setAttribute("preserveAspectRatio", "none"); s.setAttribute("role", "img"); s.setAttribute("aria-label", `${nombre}: máximo ${max} ${u}`);
+  for (const h of huecos) pon("line", { x1: X(h), x2: X(h), y1: 20, y2: H - 20, stroke: "#d79a9a", "stroke-opacity": .5, "vector-effect": "non-scaling-stroke" });
+  let d = "", arriba = false; t.forEach((x, i) => { if (y[i] == null) { arriba = false; return; } d += `${arriba ? "L" : "M"}${X(x).toFixed(1)} ${Y(y[i]).toFixed(1)}`; arriba = true; });
+  pon("path", { d, fill: "none", stroke: "#a9bed4", "stroke-width": 1.6, "vector-effect": "non-scaling-stroke" });
+  const caja = crea("div"); caja.append(crea("small", "", `${nombre} · máximo ${max} ${u} · ${fin} s`), s); return caja;
+}
+$("#elegir").onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("#csv").click(); } };
+$("#csv").onchange = async () => {
+  const f = $("#csv").files[0], caja = $("#informe"); if (!f) return;
+  caja.hidden = false; caja.replaceChildren(crea("small", "", "Revisando…")); const datos = new FormData(); datos.append("archivo", f); const d = await pedir("/api/vuelo/revisar", datos); $("#csv").value = "";
+  if (d.error) return caja.replaceChildren(crea("p", "", d.error));
+  caja.replaceChildren(crea("b", "", f.name), ...d.resumen.map((x) => crea("p", "", x)));
+  if (d.problemas.length) { const u = crea("ul", "mal"); u.append(...d.problemas.map((x) => crea("li", "", x))); caja.append(crea("h2", "", "Problemas"), u); }
+  if (d.serie.alt) caja.append(grafica(d.serie.t, d.serie.alt, "Altura", "m", d.huecos));
+  if (d.serie.a) caja.append(grafica(d.serie.t, d.serie.a, "Aceleración", "g", d.huecos));
+  if (d.huecos.length) caja.append(crea("small", "", "Las rayas rojas son huecos sin datos."));
+};
+mirar();
+</script></body></html>
