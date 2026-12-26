@@ -17,6 +17,8 @@
 ul { margin: 6px 0; padding-left: 22px; } li { margin: 6px 0; overflow-wrap: anywhere; }
 .tarea { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
 .tarea span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.tarea input { width: auto; }
+#corte { color: var(--mal); }
 details p { white-space: pre-wrap; }
 </style>
 </head>
@@ -30,6 +32,7 @@ details p { white-space: pre-wrap; }
   <div class="tarjeta" id="grabando" hidden>
     <small class="vivo" id="que"></small><div class="reloj" id="reloj">0:00</div>
     <div class="nivel" aria-hidden="true"><i id="nivel"></i></div>
+    <p id="corte" role="alert" hidden></p>
     <div class="fila"><button class="si" id="terminar">Terminar</button><small id="subida"></small></div>
   </div>
   <p id="error" class="tenue" role="alert"></p>
@@ -49,17 +52,23 @@ const pedir = async (ruta, datos) => {
   if (!r.ok) throw Object.assign(new Error(d.error || "No se pudo."), { estado: r.status });
   return d;
 };
+const estado = (c) => (c.estado === "pendiente" && Date.now() / 1000 - c.inicio > 7 * 86400 ? "Sin terminar" : ESTADOS[c.estado]);
+const espera = (ms) => new Promise((r) => setTimeout(r, ms));
 const fecha = (ts) => new Date(ts * 1000).toLocaleDateString("es", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 const reloj = (s) => `${Math.floor(s / 3600) ? Math.floor(s / 3600) + ":" : ""}${String(Math.floor(s / 60) % 60).padStart(s >= 3600 ? 2 : 1, "0")}:${String(Math.floor(s) % 60).padStart(2, "0")}`;
 const error = (e) => { $("#error").textContent = e ? e.message || String(e) : ""; };
 
 // ---------- grabar aquí: trozos de 2 minutos que se van subiendo; si se cae la red, esperan y se reintentan ----------
 let g = null;
+const oir = () => navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: false, noiseSuppression: true, autoGainControl: true } });
+const DEFINITIVOS = [404, 409, 413]; // solo con estos no sirve insistir: lo demás es JARVIS reiniciándose, o la red
+const esperando = (esta) => (esta.motivo && esta.cola.length ? `${esta.motivo}: ${esta.cola.length === 1 ? "1 trozo" : `${esta.cola.length} trozos`} esperando` : "");
+const motivo = (e) => (e.estado ? `JARVIS no responde bien (error ${e.estado})` : "Sin conexión");
 async function empezar() {
   error();
   if (!navigator.mediaDevices || !window.MediaRecorder) return error("Este navegador no deja grabar. En el celular, abre JARVIS por su dirección segura (https).");
   let flujo;
-  try { flujo = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: false, noiseSuppression: true, autoGainControl: true } }); }
+  try { flujo = await oir(); }
   catch { return error("No tengo permiso para usar el micrófono."); }
   try {
     const c = await pedir("/api/clases", { materia: $("#materia").value });
@@ -67,42 +76,58 @@ async function empezar() {
   } catch (e) { flujo.getTracks().forEach((t) => t.stop()); return error(e); }
   $("#que").textContent = $("#materia").value || "Clase"; $("#grabar").hidden = true; $("#grabando").hidden = false; $("#terminar").disabled = false;
   const ctx = new (window.AudioContext || window.webkitAudioContext)(), oido = ctx.createAnalyser(), datos = new Uint8Array(512);
-  oido.fftSize = 512; ctx.createMediaStreamSource(flujo).connect(oido); g.ctx = ctx;
+  oido.fftSize = 512; g.ctx = ctx; g.oido = oido; ctx.createMediaStreamSource(flujo).connect(oido);
   g.pinta = setInterval(() => {
     oido.getByteTimeDomainData(datos);
     $("#nivel").style.transform = `scaleX(${Math.min(1, Math.max(...datos.map((x) => Math.abs(x - 128))) / 60)})`;
     $("#reloj").textContent = reloj((Date.now() - g.inicio) / 1000);
-    $("#subida").textContent = g.cola.length > 1 ? `Sin conexión: ${g.cola.length} trozos esperando` : "";
+    $("#subida").textContent = esperando(g);
+    const pista = g.flujo.getTracks()[0], corte = g.cortado || pista.readyState === "ended" ? "Se cortó el micrófono: no se está grabando. Intento volver a abrirlo." : pista.muted ? "El micrófono está en silencio (¿una llamada?): no se oye la clase." : "";
+    if ($("#corte").textContent !== corte) { $("#corte").textContent = corte; $("#corte").hidden = !corte; }
   }, 150);
   despierta(); trozo(); subir();
 }
 async function despierta() { try { if (g) g.luz = await navigator.wakeLock.request("screen"); } catch { /* sin eso igual graba mientras la pantalla siga encendida */ } }
 document.addEventListener("visibilitychange", () => { if (!document.hidden) despierta(); });
 window.addEventListener("beforeunload", (e) => { if (g) e.preventDefault(); });
+async function reabrir(esta) { // una llamada o un Bluetooth sin batería se llevó el micrófono
+  esta.cortado = true;
+  while (esta.viva) {
+    try {
+      const flujo = await oir();
+      if (!esta.viva) return flujo.getTracks().forEach((t) => t.stop());
+      esta.flujo.getTracks().forEach((t) => t.stop()); esta.flujo = flujo; esta.cortado = false;
+      esta.ctx.createMediaStreamSource(flujo).connect(esta.oido);
+      return trozo();
+    } catch { await espera(3000); }
+  }
+}
 function trozo() {
-  const tipo = ["audio/webm;codecs=opus", "audio/mp4"].find((t) => MediaRecorder.isTypeSupported(t)), n = g.n++, grab = new MediaRecorder(g.flujo, { mimeType: tipo, audioBitsPerSecond: 32000 });
-  grab.ondataavailable = (e) => { if (e.data.size) g.cola.push({ n, blob: e.data }); };
-  grab.onstop = () => { if (g.viva) trozo(); else g.cerrado(); };
-  g.grab = grab; grab.start(); g.corte = setTimeout(() => grab.stop(), TROZO);
+  const tipo = ["audio/webm;codecs=opus", "audio/mp4"].find((t) => MediaRecorder.isTypeSupported(t)), esta = g, n = g.n++, grab = new MediaRecorder(g.flujo, { mimeType: tipo, audioBitsPerSecond: 32000 });
+  grab.ondataavailable = (e) => { if (e.data.size) esta.cola.push({ n, blob: e.data }); };
+  grab.onstop = () => { esta.sonando = false; clearTimeout(esta.corte); if (!esta.viva) esta.cerrado(); else if (esta.flujo.getTracks()[0].readyState === "ended") reabrir(esta); else trozo(); };
+  try { grab.start(); } catch { esta.cortado = true; espera(1000).then(() => reabrir(esta)); return; }
+  esta.grab = grab; esta.sonando = true; esta.corte = setTimeout(() => grab.stop(), TROZO);
 }
 async function subir() {
   const esta = g;
-  while (esta.viva || esta.cola.length) {
+  while (esta.viva || esta.sonando || esta.cola.length) { // sonando: el último trozo todavía no sale del grabador
     const t = esta.cola[0];
-    if (!t) { await new Promise((r) => setTimeout(r, 400)); continue; }
+    if (!t) { await espera(400); continue; }
     const f = new FormData(); f.append("audio", t.blob, `trozo.${t.blob.type.includes("mp4") ? "mp4" : "webm"}`);
-    try { await pedir(`/api/clases/${esta.id}/audio/${t.n}`, f); esta.cola.shift(); }
-    catch (e) { if (e.estado) { esta.cola.shift(); error(e); } else await new Promise((r) => setTimeout(r, 3000)); }
+    try { await pedir(`/api/clases/${esta.id}/audio/${t.n}`, f); esta.cola.shift(); esta.motivo = ""; }
+    catch (e) { if (DEFINITIVOS.includes(e.estado)) { esta.cola.shift(); error(e); } else { esta.motivo = motivo(e); await espera(3000); } }
   }
   esta.subido = true;
 }
 async function terminar() {
   $("#terminar").disabled = true; $("#subida").textContent = "Subiendo lo último…";
   const esta = g, cerrado = new Promise((r) => { esta.cerrado = r; });
-  esta.viva = false; clearTimeout(esta.corte); clearInterval(esta.pinta); esta.grab.stop(); await cerrado;
+  esta.viva = false; clearTimeout(esta.corte); clearInterval(esta.pinta); $("#corte").textContent = ""; $("#corte").hidden = true;
+  if (esta.sonando) { if (esta.grab.state !== "inactive") esta.grab.stop(); await cerrado; } // si el micrófono se cortó, ya no hay nada que cerrar
   esta.flujo.getTracks().forEach((t) => t.stop()); esta.ctx.close(); if (esta.luz) esta.luz.release();
-  while (!esta.subido) await new Promise((r) => setTimeout(r, 300));
-  for (;;) { try { await pedir(`/api/clases/${esta.id}/terminar`, {}); break; } catch (e) { if (e.estado) { error(e); break; } await new Promise((r) => setTimeout(r, 3000)); } }
+  while (!esta.subido) { $("#subida").textContent = esperando(esta) || "Subiendo lo último…"; await espera(300); }
+  for (;;) { try { await pedir(`/api/clases/${esta.id}/terminar`, {}); break; } catch (e) { if (DEFINITIVOS.includes(e.estado)) { error(e); break; } $("#subida").textContent = `${motivo(e)}: insisto hasta que quede.`; await espera(3000); } }
   g = null; $("#grabando").hidden = true; $("#grabar").hidden = false; $("#subida").textContent = ""; cargar();
 }
 $("#empezar").onclick = async () => { $("#empezar").disabled = true; await empezar(); $("#empezar").disabled = false; };
@@ -115,7 +140,7 @@ async function cargar() {
   clases = clases.filter((c) => !(g && c.id === g.id));
   $("#vacio").hidden = clases.length > 0;
   $("#lista").replaceChildren(...clases.map((c) => {
-    const b = crea("button", "clase"); b.append(crea("b", "", (c.apuntes && c.apuntes.titulo) || c.materia || "Clase"), crea("small", "", [c.materia, fecha(c.inicio), ESTADOS[c.estado]].filter(Boolean).join(" · ")));
+    const b = crea("button", "clase"); b.append(crea("b", "", (c.apuntes && c.apuntes.titulo) || c.materia || "Clase"), crea("small", "", [c.materia, fecha(c.inicio), estado(c)].filter(Boolean).join(" · ")));
     b.onclick = () => { location.hash = c.id; }; return b;
   }));
 }
@@ -124,15 +149,19 @@ async function detalle(id) {
   try { c = await pedir(`/api/clases/${id}`); } catch (e) { location.hash = ""; return error(e); }
   const s = $("#una"), a = c.apuntes, arriba = crea("div", "fila"), atras = crea("button", "", "‹"), aviso = crea("p", "tenue"); aviso.setAttribute("role", "status");
   atras.setAttribute("aria-label", "Volver"); atras.onclick = () => { location.hash = ""; };
-  arriba.append(atras, crea("h1", "crece", (a && a.titulo) || c.materia || "Clase")); s.replaceChildren(arriba, crea("p", "tenue", [c.materia, fecha(c.inicio), c.fin ? reloj(c.fin - c.inicio) : "", ESTADOS[c.estado]].filter(Boolean).join(" · ")));
+  arriba.append(atras, crea("h1", "crece", (a && a.titulo) || c.materia || "Clase")); s.replaceChildren(arriba, crea("p", "tenue", [c.materia, fecha(c.inicio), c.fin ? reloj(c.fin - c.inicio) : "", estado(c)].filter(Boolean).join(" · ")));
   const haz = (texto, clase, fn) => { const b = crea("button", clase, texto); b.onclick = async () => { b.disabled = true; aviso.textContent = ""; try { await fn(b); } catch (e) { aviso.textContent = e.message; b.disabled = false; } }; return b; };
+  if (c.nota) s.append(crea("p", "tenue", c.nota));
   if (a) {
     s.append(crea("p", "", a.resumen));
     if (a.tareas.length) {
       s.append(crea("h2", "", "Tareas"));
       a.tareas.forEach((t, i) => {
         const f = crea("div", "tarjeta tarea"); f.append(crea("span", "", t.texto + (t.fecha ? ` · ${new Date(t.fecha + "T12:00").toLocaleDateString("es", { weekday: "long", day: "numeric", month: "long" })}` : "")));
-        const b = haz(t.agendada ? "Anotada ✓" : "Al calendario", "", async (el) => { await pedir(`/api/clases/${id}/agendar`, { tarea: i }); el.textContent = "Anotada ✓"; }); b.disabled = t.agendada; f.append(b); s.append(f);
+        const dia = t.fecha || t.agendada ? null : crea("input"); // sin fecha dicha en clase, la pone él
+        const b = haz(t.agendada ? "Anotada ✓" : "Al calendario", "", async (el) => { const r = await pedir(`/api/clases/${id}/agendar`, { tarea: i, fecha: dia ? dia.value : "" }); el.textContent = "Anotada ✓"; aviso.textContent = r.texto; }); b.disabled = t.agendada;
+        if (dia) { dia.type = "date"; dia.setAttribute("aria-label", "Día"); f.append(dia); }
+        f.append(b); s.append(f);
       });
     }
     const lista = (titulo, cosas) => { if (cosas.length) { const u = crea("ul"); u.append(...cosas.map((p) => crea("li", "", p))); s.append(crea("h2", "", titulo), u); } };
@@ -140,6 +169,7 @@ async function detalle(id) {
   }
   const f = crea("div", "fila"); f.style.margin = "18px 0 8px";
   if (a) f.append(haz("Hacer tarjetas", "si", async (b) => { b.textContent = "Haciendo tarjetas…"; try { const r = await pedir(`/api/clases/${id}/tarjetas`, {}); b.textContent = `${r.nuevas} tarjetas listas`; const v = crea("a", "boton", "Repasar"); v.href = "/repaso" + sufijo; b.after(v); } catch (e) { b.textContent = "Hacer tarjetas"; throw e; } }));
+  if (c.estado === "grabando" || c.estado === "pendiente" || c.nota) f.append(haz("Sacar los apuntes", a ? "" : "si", async () => { await pedir(`/api/clases/${id}/terminar`, { abierta: true }); location.hash = ""; }));
   let seguro = false;
   f.append(haz("Borrar", "", async (b) => { if (!seguro) { seguro = true; b.textContent = "¿Borrarla del todo?"; b.disabled = false; return; } await pedir(`/api/clases/${id}/borrar`, {}); location.hash = ""; }));
   s.append(f, aviso);

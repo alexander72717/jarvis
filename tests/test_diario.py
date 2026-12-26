@@ -61,10 +61,21 @@ def main():
              "el mes pasado": ("2026-10-01", "2026-11-01"), "2026-11-03": ("2026-11-03", "2026-11-04"), "el lunes": ("2026-11-16", "2026-11-17"),
              "hace dos semanas": ("2026-11-02", "2026-11-09"), "últimos 3 días": ("2026-11-16", "2026-11-19"), "5 de noviembre": ("2026-11-05", "2026-11-06"),
              "el fin de semana": ("2026-11-14", "2026-11-16"), "este mes": ("2026-11-01", "2026-11-19"), "": ("2026-11-18", "2026-11-19"),
-             "2026-12": ("2026-12-01", "2027-01-01"), "antier": ("2026-11-16", "2026-11-17")}
+             "2026-12": ("2026-12-01", "2027-01-01"), "antier": ("2026-11-16", "2026-11-17"),
+             "del 1 al 15 de noviembre": ("2026-11-01", "2026-11-16"), "2026-11-01 a 2026-11-15": ("2026-11-01", "2026-11-16"),
+             "2026-11-01/2026-11-15": ("2026-11-01", "2026-11-16"), "entre el 3 y el 10 de noviembre": ("2026-11-03", "2026-11-11"),
+             "del 3 de octubre al 10 de noviembre de 2025": ("2025-10-03", "2025-11-11"), "del 15 de octubre al 20": ("2026-10-15", "2026-10-21"),
+             "del 28 de diciembre al 3 de enero": ("2025-12-28", "2026-01-04"), "del 1 al 30 de noviembre": ("2026-11-01", "2026-12-01"),
+             "desde el 10 de noviembre": ("2026-11-10", "2026-11-19"), "desde octubre": ("2026-10-01", "2026-11-19"),
+             "del 3 de noviembre hasta ayer": ("2026-11-03", "2026-11-18"), "de septiembre a octubre": ("2026-09-01", "2026-11-01"),
+             "3 de noviembre de 2025": ("2025-11-03", "2025-11-04"), "3 de noviembre del 2025": ("2025-11-03", "2025-11-04"),
+             "el 3 de noviembre a las 5 de la tarde": ("2026-11-03", "2026-11-04")}
     for texto, (a, b) in casos.items():
         assert tuple(map(str, d.rango_de(texto, date(2026, 11, 18))[:2])) == (a, b), (texto, d.rango_de(texto, date(2026, 11, 18)))
     assert d.rango_de("2026-13-45") is None and d.rango_de("31 de febrero") is None and d.rango_de("cuando sea") is None and d.rango_de(None)
+    for malo in ("del 15 al 1 de noviembre", "desde siempre", "hasta el 15 de noviembre", "del 30 de febrero al 3 de marzo", "desde", "hasta", "desde 2027-01-01"):
+        assert d.rango_de(malo, HOY.date()) is None, malo  # mejor preguntar que quedarse con un solo día sin avisar
+    assert d.rango_de("3 de noviembre de 2025", HOY.date())[2] == "el 3 de noviembre de 2025" and d.rango_de("3 de noviembre", HOY.date())[2] == "el 3 de noviembre"
     print("✓ entiende fechas dichas en simple")
 
     assert "Estudio y proyectos" in d.cambiar_categoria("juego raro", "proyectos") and d.resumen(0, 9e9)["categorias"].get("juegos") is None
@@ -122,7 +133,7 @@ def main():
     assert c.post("/api/tiempo", json={"accion": "pausar"}).json()["pausado"] is True
     assert c.post("/api/tiempo", json={"accion": "x"}).status_code == 400 and c.post("/api/tiempo", json=[1]).status_code == 422
     assert "Quité" in c.post("/api/tiempo", json={"accion": "meta", "categoria": "proyectos", "tipo": "min", "horas": "0"}).json()["texto"]
-    assert HERRAMIENTAS["tiempo_borrar"]["peligrosa"] and "Borré" in corre(d.tiempo_borrar(ctx))
+    assert HERRAMIENTAS["tiempo_borrar"]["peligrosa"] and HERRAMIENTAS["tiempo_ajustar"]["delicada"] and "Borré" in corre(d.tiempo_borrar(ctx))
     assert c.get("/api/tiempo").json()["pausado"], "borrar no reanuda lo que él pausó"
     assert c.post("/api/tiempo", json={"accion": "reanudar"}).json()["hoy"]["total"] == 0
     usar("viejo.exe", datetime.now() - timedelta(days=91), 5)

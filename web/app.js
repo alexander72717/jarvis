@@ -692,7 +692,7 @@ function manejar(ev) {
       decir(ev.texto);
       return;
     case "dictar":  // Win+Shift+K: lo dicho se escribe en el programa activo
-      dictar({ alFinal: (t) => { if (t) fetch("/api/escribir", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ texto: t }) }).catch(() => {}); } });
+      dictar({ alFinal: (t) => { if (t) fetch("/api/escribir", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ texto: t }) }).then((r) => r.json()).then((d) => { if (d.nota) chip(d.nota); }).catch(() => {}); } });
       return;
     case "calendario_mostrar":
       mostrarCalendario(ev);

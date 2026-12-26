@@ -1,6 +1,7 @@
 """Temporizadores, pomodoro y cronómetro que se ven en la isla y en el celular, y siguen contando aunque se reinicie el PC."""
 import asyncio
 import json
+import logging
 import math
 import os
 import time
@@ -11,6 +12,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from .. import config
 from ..herramientas import P, herramienta
 
+log = logging.getLogger("jarvis.tiempos")
 ARCHIVO = config.DATOS / "tiempos.json"
 PAGINA = {"titulo": "Temporizadores", "ruta": "/tiempos", "icono": "⏱️", "que": "Cuentas atrás, pomodoro y cronómetro, a la vista en la isla.",
           "frases": ["ponme 10 minutos para la pasta", "empecemos un pomodoro de física", "¿cuánto le falta?", "inicia un cronómetro"]}
@@ -114,14 +116,21 @@ def vencer(ahora: float | None = None) -> list[str]:
             t |= {"fase": "estudio", "ronda": t["ronda"] + 1, "dura": t["estudio"], "inicio": ahora, "fin": ahora + t["estudio"]}
             avisos.append(f"Se acabó el descanso: ronda {t['ronda']} de {t['rondas']}{de}.")
     if avisos:
-        _guardar()
+        try:
+            _guardar()
+        except OSError:  # la alarma suena aunque no se pueda guardar; el próximo cambio pone el archivo al día
+            log.exception("no pude guardar los temporizadores")
     return avisos
 
 
-def para_isla() -> dict | None:
-    """El que más importa ver: el que termina antes; si no hay ninguno contando, el cronómetro."""
+def _vivos() -> list:
+    """El que más importa, primero: el que termina antes; si no hay ninguno contando, el cronómetro."""
     ahora = time.time()
-    vivos = sorted(lista(), key=lambda t: (t["pausado"], t["tipo"] == "cronometro", queda(t, ahora)))
+    return sorted(lista(), key=lambda t: (t["pausado"], t["tipo"] == "cronometro", queda(t, ahora)))
+
+
+def para_isla() -> dict | None:
+    vivos = _vivos()
     if not vivos:
         return None
     t = vivos[0]
@@ -129,30 +138,33 @@ def para_isla() -> dict | None:
         "fase": t.get("fase"), "ronda": t.get("ronda"), "rondas": t.get("rondas"), "mas": len(vivos) - 1}
 
 
-def _buscar(nombre: str | None) -> dict | None:
+def _buscar(nombre: str | None, tipo: str | None = "") -> dict | None:
     from ..herramientas import _sin_tildes
 
     n = _sin_tildes(str(nombre or "").strip())
-    vivos = sorted(lista(), key=lambda t: (t["pausado"], queda(t)))
+    vivos = [t for t in _vivos() if tipo in ("", None, t["tipo"])]
     if not n:
         return vivos[0] if vivos else None
     return next((t for t in vivos if n in _sin_tildes(t["nombre"]) or _sin_tildes(t["nombre"]) in n and t["nombre"] or n == t["tipo"]), None)
 
 
+def _cual(t: dict) -> str:
+    return {"cuenta": "Temporizador", "pomodoro": "Pomodoro", "cronometro": "Cronómetro"}[t["tipo"]] + (f" «{t['nombre']}»" if t["nombre"] else "")
+
+
 def _como(t: dict) -> str:
-    que = {"cuenta": "Temporizador", "pomodoro": "Pomodoro", "cronometro": "Cronómetro"}[t["tipo"]] + (f" «{t['nombre']}»" if t["nombre"] else "")
     fase = f", {t['fase']}, ronda {t['ronda']} de {t['rondas']}" if t["tipo"] == "pomodoro" else ""
-    return f"{que}{fase}: {'lleva' if t['tipo'] == 'cronometro' else 'faltan'} {decir(queda(t))}{' (en pausa)' if t['pausado'] else ''}."
+    return f"{_cual(t)}{fase}: {'lleva' if t['tipo'] == 'cronometro' else 'faltan'} {decir(queda(t))}{' (en pausa)' if t['pausado'] else ''}."
 
 
 @herramienta("temporizador", "Cuentas atrás, pomodoro y cronómetro: «pon 10 minutos para la pasta», «hagamos un pomodoro», «pausa el tiempo», "
              "«súmale 5 minutos», «¿cuánto falta?». Para recordar algo a una hora usa crear_recordatorio.",
              {"accion": P("string", "Qué hacer", enum=["iniciar", "pausar", "seguir", "sumar", "saltar", "cancelar", "ver"]),
-              "tipo": P("string", "Al iniciar", enum=["cuenta", "pomodoro", "cronometro"]), "minutos": P("number", "Cuánto dura, o cuánto sumar (0.5 = 30 segundos)"),
+              "tipo": P("string", "Cuál es; si ya está corriendo, solo si lo dijo", enum=["cuenta", "pomodoro", "cronometro"]), "minutos": P("number", "Cuánto dura, o cuánto sumar (0.5 = 30 segundos)"),
               "nombre": P("string", "Para qué es, corto"), "rondas": P("integer", "Rondas del pomodoro (4)")}, ["accion"],
              palabras=("temporizador", "pomodoro", "cronometro", "cronometra", "cuenta atras", "cuenta regresiva", " minuto", " segundos", "cuanto falta", "cuanto le falta",
                        "pausa el tiempo", "alarma"))
-async def temporizador(ctx, accion, tipo="cuenta", minutos=None, nombre="", rondas=RONDAS):
+async def temporizador(ctx, accion, tipo="", minutos=None, nombre="", rondas=RONDAS):
     if accion == "iniciar":
         try:
             t = crear(tipo or "cuenta", minutos, nombre, rondas)
@@ -163,14 +175,14 @@ async def temporizador(ctx, accion, tipo="cuenta", minutos=None, nombre="", rond
         return "Cronómetro en marcha." if t["tipo"] == "cronometro" else f"Listo: {decir(t['dura'])}{' para ' + t['nombre'] if t['nombre'] else ''}."
     if accion == "ver":
         return " ".join(_como(t) for t in lista()) or "No hay ningún tiempo corriendo."
-    t = _buscar(nombre)
+    t = _buscar(nombre, tipo)
     if not t:
         return "No hay ningún tiempo corriendo." if not lista() else "No encontré ese. Hay: " + " ".join(_como(x) for x in lista())
     try:
         cambiar(t, accion, minutos or 1)
     except (ValueError, TypeError):
         return "No entendí cuánto tiempo."
-    return "Cancelado." if accion == "cancelar" else "Siguiente fase." if accion == "saltar" else _como(t)
+    return f"Cancelado: {_cual(t)}." if accion == "cancelar" else "Siguiente fase." if accion == "saltar" else _como(t)
 
 
 @rutas.get("/tiempos")

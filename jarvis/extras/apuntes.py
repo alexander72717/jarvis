@@ -373,23 +373,28 @@ async def _ampliar(pregunta: str) -> str:
 
 
 def contexto(trozos: list[dict]) -> str:
-    """Los trozos numerados, listos para una IA: cita con [n] y aquí se cambia por el archivo y la página de verdad."""
-    return "<<<\n" + "\n\n".join(f"[{i}] {t['texto'].replace('<<<', '').replace('>>>', '')}" for i, t in enumerate(trozos, 1)) + "\n>>>"
+    """Los trozos numerados, listos para una IA: cita con [Fn] y aquí se cambia por el archivo y la página de verdad."""
+    return "<<<\n" + "\n\n".join(f"[F{i}] {t['texto'].replace('<<<', '').replace('>>>', '')}" for i, t in enumerate(trozos, 1)) + "\n>>>"
 
 
 def cita(t: dict) -> str:
     return f"[{t['archivo']}, p. {t['pagina']}]"
 
 
+# con F, para no confundir un intervalo [0, 5] o un v[1] con una cita; vale también «[F1, F3]» y «[F1-3]»
+MARCA = re.compile(r"\[\s*F\s*\d+(?:\s*(?:[,;ya–-]\s*)+F?\s*\d+)*\s*\]", re.I)
+
+
 def _con_citas(texto: str, trozos: list[dict]) -> tuple[str, list[dict]]:
     usados = []
 
     def cambiar(m):
-        fuentes = [trozos[int(n) - 1] for n in re.findall(r"\d+", m.group(0)) if 0 < int(n) <= len(trozos)]
+        tramos = re.findall(r"(\d+)(?:\s*[a–-]\s*F?\s*(\d+))?", m.group(0), re.I)
+        fuentes = [trozos[n - 1] for de, a in tramos for n in range(max(1, int(de)), min(int(a or de), len(trozos)) + 1)]
         usados.extend(f for f in fuentes if f not in usados)
         return "".join(dict.fromkeys(map(cita, fuentes)))
 
-    return re.sub(r"\[\s*\d+(?:\s*[,y]\s*\d+)*\s*\]", cambiar, texto).strip(), usados
+    return MARCA.sub(cambiar, texto).strip(), usados
 
 
 async def preguntar(pregunta: str, materia: str | None = None) -> dict:
@@ -414,7 +419,7 @@ async def preguntar(pregunta: str, materia: str | None = None) -> dict:
             r = await extras.JARVIS.completar([
                 {"role": "system", "content":
                  "Respondes preguntas de un estudiante SOLO con los fragmentos numerados de sus apuntes. Cada afirmación termina con el número de su fragmento, "
-                 f"así: [2]. No agregues nada que no esté ahí. Si los fragmentos no responden la pregunta, contesta solo {NO_ESTA}. "
+                 f"así: [F2]. No agregues nada que no esté ahí. Si los fragmentos no responden la pregunta, contesta solo {NO_ESTA}. "
                  f"En español, claro y breve (máximo 150 palabras), sin títulos. {SOLO_DATOS}"},
                 {"role": "user", "content": f"{contexto(trozos)}\n\nPregunta: {pregunta}"}], "inteligente")
         except Exception as e:  # noqa: BLE001 - sin IA, al menos dónde está
@@ -489,7 +494,7 @@ def _elegidos(nombre: str) -> list[dict]:
 
 @herramienta("apuntes_documentos", "Lista los documentos de sus apuntes o quita uno (o una materia) del índice, sin borrar el archivo: «¿qué hay en mis apuntes?», «quita el PDF de química».",
              {"quitar": P("string", "Nombre del documento que se quita"), "quitar_materia": P("string", "Quita todos los de esta materia")},
-             palabras=("apunte", "mis pdf", "mis documentos"))
+             palabras=("apunte", "mis pdf", "mis documentos"), delicada=True)
 async def apuntes_documentos(ctx, quitar=None, quitar_materia=None):
     if quitar or quitar_materia:
         if quitar:

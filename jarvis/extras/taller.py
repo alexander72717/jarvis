@@ -47,6 +47,8 @@ def valor(texto, suya: str = "") -> float:
     """El número en la unidad base de la magnitud de `suya`: valor("4k7", "ohm") = 4700, valor("20", "mA") = 0.02, valor("1/4in", "mm") = 6.35."""
     magnitud, factor, _ = unidad(suya)
     t = str(texto).strip().replace("−", "-")
+    if ":" in t:
+        raise ValueError(f"«{texto}» son dos números y ahí va uno: 3:1 es 3, y 1:4 es 0.25")
     m = re.fullmatch(r"([+-]?\d+(?:[.,]\d+)?(?:e[+-]?\d+)?)(?:\s*/\s*(\d+))?\s*([^\d\s].*)?", t, re.I)
     partido = re.fullmatch(r"(\d+)([pnumkKMGRr])(\d+)\s*(?:ohm|Ω|F|H)?", t)  # 4k7, 2R2, 4n7
     if partido:
@@ -68,6 +70,14 @@ def valor(texto, suya: str = "") -> float:
     else:
         raise ValueError(f"no entiendo el número «{texto}»")
     return _finito(n)
+
+
+MILES = {"mAh", "rpm", "us", "kv", "precio", "kwh"}  # unidades y datos donde tres decimales no tienen sentido: ahí «2.200» es dos mil doscientos
+
+
+def _sin_miles(texto) -> str:
+    """«75.000» -> «75000». Con otra unidad («2.200 Ah») el punto sí es decimal."""
+    return re.sub(r"^\s*[1-9]\d{0,2}(?:[.,]\d{3})+(?=\s*(?:mah|rpm|[uµμ]s)?\s*$)", lambda m: re.sub("[.,]", "", m[0]), str(texto), flags=re.I)
 
 
 def _finito(n: float) -> float:
@@ -367,7 +377,7 @@ def calcular(clave: str, datos: dict) -> dict:
                 raise ValueError(f"{etiqueta.lower()} puede ser {', '.join(u)}")
             listos.append(opcion)
         else:
-            listos.append(str(dado) if u == "texto" else valor(dado, u))
+            listos.append(str(dado) if u == "texto" else valor(_sin_miles(dado) if u in MILES or nombre in MILES else dado, u))
     if faltan:
         raise ValueError("falta " + ", ".join(faltan))
     try:
@@ -385,9 +395,23 @@ def _de_texto(datos) -> dict:
     return {k: v.strip().strip("\"'") for k, v in zip(trozos[1::2], trozos[2::2])}
 
 
-SINONIMOS = {"voltaje": "v vin", "bateria": "v capacidad", "fuente": "vin v", "entrada": "vin", "salida": "vout", "corriente": "i consumo", "amperaje": "i", "resistencia": "r", "potencia": "p",
-             "peso": "masa peso gramos", "longitud": "diametro largo brazo", "largo": "diametro largo brazo", "condensador": "c", "capacitor": "c", "tiempo": "horas", "temperatura": "sube ambiente",
-             "calibre": "awg", "unidad": "a", "colores": "dato", "bandas": "dato", "resistencias": "lista", "cantidad": "cuantos", "delta": "sube", "aumento": "sube", "grosor": "cobre", "espesor": "cobre", "dientes": "z1"}
+SINONIMOS = {"voltaje": "v vin vout vf", "bateria": "v vin capacidad", "fuente": "vin v", "entrada": "vin", "salida": "vout z2 d2", "corriente": "i consumo", "amperaje": "i", "resistencia": "r", "potencia": "p watts",
+             "peso": "masa peso gramos", "longitud": "diametro largo brazo", "largo": "diametro largo brazo", "condensador": "c", "capacitor": "c", "tiempo": "horas", "led": "vf i cuantos",
+             "calibre": "awg", "unidad": "a", "colores": "dato", "bandas": "dato", "resistencias": "lista", "cantidad": "cuantos", "delta": "sube", "aumento": "sube", "grosor": "cobre", "espesor": "cobre"}
+
+
+def _cual(k: str, campos: dict, dados: dict) -> str | None:
+    """A qué dato se refiere «dientes_salida». Todas sus palabras conocidas tienen que coincidir en uno solo: adivinar cambia el resultado sin que se note."""
+    posibles = set(campos)
+    entendida = False
+    for palabra in re.split(r"[\W_]+", k):
+        suyos = {c for c in (palabra, *SINONIMOS.get(palabra, "").split()) if c in campos}
+        if len(palabra) > 2 and palabra not in ("del", "que", "con", "por"):
+            suyos |= {c for c, f in campos.items() if any(e.startswith(palabra[:7]) for e in re.findall(r"\w+", normal(re.sub(r"\(.*?\)", "", f[1]))))}
+        if suyos or palabra in SINONIMOS:
+            posibles, entendida = posibles & suyos, True
+    libres = [c for c in posibles if c not in dados]
+    return libres[0] if entendida and len(libres) == 1 else None
 
 
 def ordenar(clave: str, datos: dict) -> dict:
@@ -398,14 +422,13 @@ def ordenar(clave: str, datos: dict) -> dict:
         k = normal(k)
         if k in campos:
             continue
-        posibles = [c for palabra in re.split(r"[\W_]+", k) for c in SINONIMOS.get(palabra, "").split() if c in campos] + [c for c, f in campos.items() if len(k) > 2 and normal(f[1]).startswith(k[:6])]
-        libre = next((c for c in posibles if c not in listos), None)
-        if not libre:
+        suyo = _cual(k, campos, listos)
+        if not suyo:
             raise ValueError(f"no conozco el dato «{k}». {_pide(clave)}")
-        listos[libre] = v
+        listos[suyo] = v
     for k, v in listos.items():
         u = campos[k][2]
-        if u == "" and (solo := re.match(r"\s*\d+(?:[.,]\d+)?(?![\d.,/])", str(v))):  # «1oz/ft²» de cobre, «48 dientes», «3S»
+        if u == "" and (solo := re.match(r"\s*\d+(?:[.,]\d+)*(?![\d.,/]|\s*(?:(?i:mil|millon)\w*|[kKM])\b|\s*(?::|a\s*\d))", str(v))):  # «1oz/ft²» de cobre, «48 dientes», «3S»; no «75 mil» ni «1:3»
             listos[k] = solo[0]
         if not isinstance(u, tuple) and u not in ("", "%", "°C", "texto") and re.fullmatch(r"\s*[\d.,/]+\s*", str(v)):
             raise ValueError(f"«{k}={v}» viene sin unidad: ponla, por ejemplo {k}={v}{u}")

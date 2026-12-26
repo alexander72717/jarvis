@@ -3,7 +3,6 @@
 La revisión solo dice lo que está medido en el archivo: huecos, muestras perdidas, sensores mudos o pegados. No rellena nada.
 """
 import asyncio
-import csv
 import io
 import math
 import os
@@ -119,6 +118,7 @@ def contar_ventana(p: dict) -> str:
 # ---------- revisar un registro ----------
 TIEMPOS = {"t_ms": .001, "ms": .001, "millis": .001, "tiempo_ms": .001, "time_ms": .001, "timestamp_ms": .001, "t_us": 1e-6, "us": 1e-6, "micros": 1e-6, "time_us": 1e-6,
            "t": 1, "s": 1, "t_s": 1, "time": 1, "tiempo": 1, "time_s": 1, "tiempo_s": 1, "seconds": 1, "segundos": 1}
+SIN_UNIDAD = {"t", "time", "tiempo"}
 EJE = re.compile(r"^(?:(?P<antes>\w+?)_)?(?:a|acc|accel|acel)_?(?P<eje>[xyz])(?:_(?P<despues>\w+))?$", re.I)
 
 
@@ -135,11 +135,13 @@ def revisar(texto: str) -> dict:
     it = next((i for i, c in enumerate(cab) if re.sub(r"[\s\[\]()]+", "_", c.lower()).strip("_") in TIEMPOS), None)
     if it is None or len(cab) < 2:
         raise ValueError("ese archivo no tiene una columna de tiempo que reconozca (t_ms, time, tiempo…)")
-    factor = TIEMPOS[re.sub(r"[\s\[\]()]+", "_", cab[it].lower()).strip("_")]
+    reloj = re.sub(r"[\s\[\]()]+", "_", cab[it].lower()).strip("_")
+    factor = TIEMPOS[reloj]
     bloques, filas, rotas = [], [], 0
-    for f in csv.reader(lineas, delimiter=sep):
-        if not f:
+    for linea in lineas:  # sin csv: en un registro cortado, una comilla suelta se traga las filas que siguen
+        if not linea.strip():
             continue
+        f = linea.replace('"', "").rstrip("\r\n").split(sep)
         try:
             t = float(f[it])
             if len(f) != len(cab) or not math.isfinite(t):
@@ -153,13 +155,31 @@ def revisar(texto: str) -> dict:
     m = np.concatenate([*bloques, np.array(filas)] if filas else bloques or [np.empty((0, len(cab)))])
     if len(m) < 10:
         raise ValueError("ese archivo casi no tiene filas que se puedan leer")
-    t = m[:, it] * factor
+    # una fila cuyo reloj salta y a la siguiente vuelve está dañada: ni es un hueco ni la placa se reinició
+    antes, t, luego = np.r_[-np.inf, m[:-1, it]], m[:, it], np.r_[m[1:, it], np.inf]
+    sueltas = (antes <= luego) & ((t < antes) | (t > luego))
+    m = m[~sueltas]
+    t = m[:, it]
+    if factor == 1e-6:  # micros() vuelve a cero cada 71,6 minutos
+        t = t + 2.0 ** 32 * np.r_[0, np.cumsum(np.diff(t) < -.98 * 2 ** 32)]
+    supuesta = dudosa = ""
+    if reloj in SIN_UNIDAD:
+        avances = np.diff(t)[np.diff(t) > 0]
+        salto, enteros = float(np.median(avances)) if len(avances) else 0, bool((t == np.round(t)).all())
+        if enteros and 2 <= salto < 1000:
+            factor, supuesta = .001, f"La columna «{cab[it]}» no dice su unidad: la tomé como milisegundos."
+        elif not enteros and salto < 1:
+            supuesta = f"La columna «{cab[it]}» no dice su unidad: la tomé como segundos."
+        else:
+            dudosa = f"La columna «{cab[it]}» no dice su unidad y no es claro cuál es: la tomé como segundos. Si no lo son, los tiempos de este informe están mal."
+    t = t * factor
     saltos = np.diff(t)
     reinicios = int((saltos < 0).sum())
+    entero, a, b, primero = m, 0, len(t), t
     if reinicios:  # el reloj volvió a cero: la placa se reinició. Se revisa el tramo más largo
         cortes = [0, *(np.flatnonzero(saltos < 0) + 1), len(t)]
         a, b = max(zip(cortes, cortes[1:]), key=lambda c: c[1] - c[0])
-        m, t = m[a:b], t[a:b]
+        m, t, primero = m[a:b], t[a:b], t[:cortes[1]]
         saltos = np.diff(t)
     if len(t) < 10 or t[-1] <= t[0]:
         raise ValueError("el tiempo no avanza en ese archivo")
@@ -169,7 +189,7 @@ def revisar(texto: str) -> dict:
     paso = float(normales.mean())
     huecos = np.flatnonzero(saltos > max(paso * 4, .02))
     en_huecos = float(saltos[huecos].sum()) if len(huecos) else 0.0
-    problemas = []
+    problemas = [dudosa] if dudosa else []
     if reinicios:
         problemas.append(f"El reloj volvió atrás {reinicios} {'vez' if reinicios == 1 else 'veces'}: la placa se reinició. Revisé el tramo más largo.")
     if len(huecos):
@@ -177,6 +197,8 @@ def revisar(texto: str) -> dict:
         problemas.append(f"Hay {len(huecos)} hueco{'s' if len(huecos) > 1 else ''} sin datos, {_dt(en_huecos)} en total ({en_huecos / dura:.1%}). El más largo, de {_dt(float(saltos[peor]))}, a los {_dt(float(t[peor] - t[0]))}.")
     if rotas:
         problemas.append(f"{rotas} fila{'s' if rotas > 1 else ''} dañada{'s' if rotas > 1 else ''} que no se {'pueden' if rotas > 1 else 'puede'} leer.")
+    if n := int(sueltas.sum()):
+        problemas.append(f"{n} fila{'s' if n > 1 else ''} con el tiempo dañado: no la{'s' if n > 1 else ''} conté.")
     nombres = [c.lower() for c in cab]
     if "perdidas" in nombres:
         p = m[:, nombres.index("perdidas")]
@@ -207,7 +229,7 @@ def revisar(texto: str) -> dict:
         if (e := EJE.match(c)) and c not in vacias:
             grupos.setdefault(e["antes"] or e["despues"] or "", {})[e["eje"].lower()] = i
     totales = {s: np.sqrt(sum(m[:, i] ** 2 for i in ejes.values())) for s, ejes in grupos.items() if len(ejes) == 3}
-    resumen = [f"{len(t)} filas en {_dt(dura)}, {1 / paso:.0f} por segundo."]
+    resumen = [f"{len(t)} filas en {_dt(dura)}, {1 / paso:.0f} por segundo.", *([supuesta] if supuesta else [])]
     serie = {}
     if totales:
         quieto = {s: float(np.nanmedian(a)) for s, a in totales.items()}
@@ -226,20 +248,29 @@ def revisar(texto: str) -> dict:
         serie["a"] = media
     ip = next((i for i, c in enumerate(nombres) if re.search(r"p_?h?pa|pres", c) and cab[i] not in vacias), None)
     if ip is not None:
-        p = m[:, ip]
-        hay = np.isfinite(p) & (p > 0)
-        if hay.sum() > 5:
-            pb, tb = p[hay], t[hay]
-            base = float(np.median(pb[:max(3, int((tb <= tb[0] + 1).sum()))]))
+        p, p0 = m[:, ip], entero[:len(primero), ip]
+        hay, hay0 = np.isfinite(p) & (p > 0), np.isfinite(p0) & (p0 > 0)
+        if hay.sum() > 5 and hay0.sum() < 3:
+            problemas.append("No sé desde qué presión contar la altura: el barómetro no dio datos antes del reinicio.")
+        elif hay.sum() > 5:
+            pb, tb, t0 = p[hay], t[hay], primero[hay0]
+            # la base es el comienzo del archivo, no el del tramo: tras un reinicio el tramo puede empezar en el aire
+            base = float(np.median(p0[hay0][:max(3, int((t0 <= t0[0] + 1).sum()))]))
             alt = 44330 * (1 - (pb / base) ** .190294957)
-            k = np.ones(5) / 5
-            alt = np.convolve(np.pad(alt, 2, "edge"), k, "valid")  # un pico suelto del barómetro no es altura
+            # mediana de 5 lecturas: un pico suelto del barómetro no es altura. La misma lectura se repite en varias filas, así que cuenta una vez
+            nueva = np.r_[True, np.diff(pb) != 0]
+            lecturas = alt[nueva]
+            limpias = np.median(np.lib.stride_tricks.sliding_window_view(np.pad(lecturas, 2, "reflect"), 5), axis=1)
+            if malas := int((abs(lecturas - limpias) > 30).sum()):
+                problemas.append(f"El barómetro dio {malas} lectura{'s' if malas > 1 else ''} que no cuadra{'n' if malas > 1 else ''} con las vecinas: no la{'s' if malas > 1 else ''} conté para la altura.")
+            alt = limpias[np.cumsum(nueva) - 1]
             i = int(alt.argmax())
-            resumen.append(f"Altura máxima medida por el barómetro: {alt[i]:.0f} m a los {_dt(float(tb[i] - t[0]))}, contando desde el primer segundo del archivo." if alt[i] >= 10
-                           else "No subió: el barómetro no pasó de 10 m.")
-            en_t = np.searchsorted(tb, t[huecos]) if len(huecos) else []
-            if alt[i] >= 10 and len(huecos) and any(abs(tb[min(k_, len(tb) - 1)] - tb[i]) < 2 for k_ in en_t):
+            resumen.append(f"Altura máxima medida por el barómetro: {alt[i]:.0f} m a los {_dt(float(tb[i] - t[0]))}{' del tramo que revisé' if reinicios else ''}, contando desde el primer segundo del archivo." if alt[i] >= 10
+                           else "El barómetro no pasó de 10 m en el tramo que revisé; del resto no puedo decirlo." if reinicios else "No subió: el barómetro no pasó de 10 m.")
+            if alt[i] >= 10 and ((t[huecos] - 2 < tb[i]) & (tb[i] < t[huecos + 1] + 2)).any():
                 problemas.append("Hay un hueco pegado a la altura máxima: el apogeo real pudo ser mayor.")
+            elif alt[i] >= 10 and (a and tb[i] < t[0] + 2 or b < len(entero) and tb[i] > t[-1] - 2):
+                problemas.append("La placa se reinició cerca de la altura máxima: el apogeo real pudo ser mayor.")
             serie["alt"] = np.interp(t, tb, alt)
     if not problemas:
         resumen.append("No le encontré huecos, pérdidas ni sensores mudos.")

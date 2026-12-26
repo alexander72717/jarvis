@@ -64,8 +64,32 @@ def main():
     assert dibujo.contenido({**d, "jarvis": "escuchando"}, 0)["texto"] == "Te escucho…"
     assert dibujo.reloj({**v, "fin": 5000}, 0) == "1:23:20" and dibujo.reloj({**v, "tipo": "cronometro", "inicio": 0}, 61.9) == "1:01"
     c.post(f"/api/tiempos/{n}", json={"accion": "cancelar"})
-    assert "Cronómetro: lleva" in usar(accion="ver") and usar(accion="cancelar") == "Cancelado." and usar(accion="ver").startswith("No hay")
+    assert "Cronómetro: lleva" in usar(accion="ver") and usar(accion="cancelar") == "Cancelado: Cronómetro." and usar(accion="ver").startswith("No hay")
     print("✓ página y la isla: el anillo muestra el que termina antes")
+
+    usar(accion="iniciar", minutos=10, nombre="pasta")
+    usar(accion="iniciar", tipo="cronometro")
+    usar(accion="sumar", minutos=5)
+    assert t.queda(t.lista()[0]) > 890, "sin decir cuál, es la cuenta atrás"
+    assert "No encontré ese" in usar(accion="cancelar", tipo="pomodoro") and len(t.lista()) == 2
+    assert usar(accion="cancelar", tipo="cronometro") == "Cancelado: Cronómetro." and [x["nombre"] for x in t.lista()] == ["pasta"]
+    usar(accion="iniciar", tipo="cronometro")
+    assert usar(accion="cancelar", tipo="cuenta") == "Cancelado: Temporizador «pasta»." and [x["tipo"] for x in t.lista()] == ["cronometro"]
+    usar(accion="cancelar")
+    print("✓ con varios a la vez, toca el que se pidió y dice cuál fue")
+
+    usar(accion="iniciar", minutos=1, nombre="huevo")
+    reemplazar = t.os.replace
+
+    def ocupado(*_a):
+        raise PermissionError("abierto en otro programa")
+    t.os.replace = ocupado
+    t.log.disabled = True
+    try:
+        assert t.vencer(time.time() + 61) == ["Terminó el tiempo de huevo."], "suena aunque no se pueda guardar"
+    finally:
+        t.os.replace, t.log.disabled = reemplazar, False
+    print("✓ la alarma suena aunque el archivo esté ocupado")
 
 
 if __name__ == "__main__":

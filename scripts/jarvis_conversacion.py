@@ -27,11 +27,12 @@ import urllib.parse
 import urllib.request
 import uuid
 import subprocess
+from ctypes import wintypes
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageTk
 
-user32, winmm = ctypes.windll.user32, ctypes.windll.winmm
+user32, winmm, wtsapi32 = ctypes.windll.user32, ctypes.windll.winmm, ctypes.windll.wtsapi32
 user32.GetParent.restype = ctypes.c_void_p
 RAIZ = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RAIZ))
@@ -79,6 +80,15 @@ class Microfono:
             return b""
         finally:
             ruta.unlink(missing_ok=True)
+
+
+def pantalla_bloqueada() -> bool:
+    """Se le pregunta a Windows: con la pantalla de bloqueo a la vista, la ventana activa es la de LockApp y no 0."""
+    datos, n, bloqueada = ctypes.POINTER(wintypes.DWORD)(), wintypes.DWORD(), False
+    if wtsapi32.WTSQuerySessionInformationW(None, -1, 25, ctypes.byref(datos), ctypes.byref(n)):  # esta sesión, WTSSessionInfoEx
+        bloqueada = datos[4] == 0  # SessionFlags: 0 bloqueada, 1 abierta
+        wtsapi32.WTSFreeMemory(datos)
+    return bloqueada or not user32.GetForegroundWindow()  # 0: donde se escribe la clave
 
 
 def frases_completas(texto: str, desde: int) -> tuple[list[str], int]:
@@ -609,9 +619,11 @@ class Conversacion:
         elif tipo == "externo" and ev.get("texto"):
             self.escribir(("📱 " if ev.get("dispositivo") == "celular" else "") + ev["texto"], "usuario" if ev.get("rol") == "user" else "jarvis")
         elif tipo == "dictar":
-            if self.mic.grabando:  # la segunda vez termina y escribe
+            if self.mic.grabando and self.dictando:  # la segunda vez termina y escribe
                 self.terminar_mic()
             else:
+                if self.mic.grabando:  # escuchaba para conversar: eso se descarta, la tecla pide dictar
+                    self.mic.terminar()
                 self.dictando = ev.get("para") or "escribir"
                 self.empezar_mic(solo=self.dictando == "editar")  # una orden corta se cierra sola; el dictado, cuando tú digas
         elif tipo == "tecla":
@@ -914,7 +926,7 @@ class Conversacion:
 
     def _del_oido(self, que: str, audio: bytes | None):
         if que in ("nombre", "interrumpe"):
-            if que == "nombre" and not user32.GetForegroundWindow():  # pantalla bloqueada: no atiende a cualquiera
+            if pantalla_bloqueada():  # no atiende a cualquiera
                 self.mic.terminar()
                 return
             if self.generando:
@@ -940,6 +952,9 @@ class Conversacion:
                 and self.estado == "espera" and not self.pendiente:
             self.por_voz = False
             if self.prefs.get("seguir", True):
+                if pantalla_bloqueada():
+                    self._silenciar(False)  # la música esperaba a que siguiera escuchando
+                    return
                 self.empezar_mic(espera=6)
                 self.seguida = True
 

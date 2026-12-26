@@ -202,24 +202,45 @@ NUMEROS = {"un": 1, "una": 1, "dos": 2, "tres": 3, "cuatro": 4, "cinco": 5, "sei
 
 
 def rango_de(texto: str | None, hoy: date | None = None) -> tuple[date, date, str] | None:
-    """«la semana pasada», «ayer», «noviembre», «2026-11-03» -> (desde, hasta sin incluirlo, cómo se dice). None si no se entiende."""
+    """«la semana pasada», «ayer», «noviembre», «2026-11-03», «del 1 al 15 de noviembre» -> (desde, hasta sin incluirlo, cómo se dice). None si no se entiende."""
     hoy, t = hoy or date.today(), " ".join(normal(str(texto or "hoy")).split())
     un_dia, lunes = timedelta(days=1), hoy - timedelta(days=hoy.weekday())
 
     def mes(anio: int, m: int):
         return date(anio, m, 1), date(anio + m // 12, m % 12 + 1, 1), f"{MESES[m - 1]} de {anio}"
 
+    def cercano(d: str, nombre: str) -> date:
+        """Sin año dicho, el último que ya pasó."""
+        dia = date(hoy.year, MESES.index(nombre) + 1, int(d))
+        return dia if dia <= hoy else dia.replace(year=hoy.year - 1)
+
+    def un_solo(dia: date):
+        return dia, dia + un_dia, f"el {dia.day} de {MESES[dia.month - 1]}" + (f" de {dia.year}" if dia.year != hoy.year else "")
+
+    un = rf"(?:el )?(\d{{1,2}})(?: de ({'|'.join(MESES)}))?(?: del? (\d{{4}}))?"
     try:
+        # de una fecha a otra, o desde una hasta hoy: antes que los días sueltos, que se quedarían con uno solo
+        if m := re.fullmatch(r"(.*\bdesde |del? |entre )?(.+?)(?: (hasta|al?|y|-) |/)(.+)|.*\bdesde (.+)|hasta .+", t):
+            a, b = re.fullmatch(un, m[2] or ""), re.match(un + r"\b(?!-)", m[4] or "")
+            if a and b and (a[2] or b[2]):  # «del 1 al 15 de noviembre»: a cada una le puede faltar el mes o el año de la otra
+                mes_a, mes_b = a[2] or b[2], b[2] or a[2]
+                anio = int(a[3] or b[3] or cercano(a[1], mes_a).year)
+                primero, ultimo = date(anio, MESES.index(mes_a) + 1, int(a[1])), date(int(b[3] or anio), MESES.index(mes_b) + 1, int(b[1]))
+                if ultimo < primero and MESES.index(mes_a) > MESES.index(mes_b) and not (a[3] and b[3]):  # de diciembre a enero
+                    primero, ultimo = (primero.replace(year=anio - 1), ultimo) if b[3] else (primero, ultimo.replace(year=anio + 1))
+                desde, hasta = un_solo(primero), un_solo(ultimo)
+            else:
+                desde, hasta = rango_de(m[2] or m[5] or "-", hoy), rango_de(m[4] or "hoy", hoy)
+            if desde and hasta and desde[0] < hasta[1]:
+                return desde[0], hasta[1], f"desde {desde[2]}" + (f" hasta {hasta[2]}" if m[4] else "")
+            if a and b or m[1] or m[3] == "hasta" or not m[4]:
+                return None
         if m := re.search(r"\b(\d{4})-(\d{1,2})(?:-(\d{1,2}))?\b", t):
             if not m[3]:
                 return mes(int(m[1]), int(m[2]))
-            dia = date(int(m[1]), int(m[2]), int(m[3]))
-            return dia, dia + un_dia, f"el {dia.day} de {MESES[dia.month - 1]}"
-        if m := re.search(r"\b(\d{1,2}) de ([a-z]+)", t):
-            if m[2] in MESES:
-                dia = date(hoy.year, MESES.index(m[2]) + 1, int(m[1]))
-                dia = dia if dia <= hoy else dia.replace(year=hoy.year - 1)
-                return dia, dia + un_dia, f"el {dia.day} de {m[2]}"
+            return un_solo(date(int(m[1]), int(m[2]), int(m[3])))
+        if m := re.search(rf"\b(\d{{1,2}}) de ({'|'.join(MESES)})(?: del? (\d{{4}}))?\b", t):
+            return un_solo(date(int(m[3]), MESES.index(m[2]) + 1, int(m[1])) if m[3] else cercano(m[1], m[2]))
     except ValueError:
         return None
     if m := re.search(r"\b(\d+|" + "|".join(NUMEROS) + r") (dia|semana|mes)", t):
@@ -413,7 +434,7 @@ async def tiempo_pc(ctx, periodo="hoy", que="", mostrar=False):
              "(«máximo 2 horas de juegos»), o pausarlo y reanudarlo.",
              {"programa": P("string", "Programa que cambia de categoría"), "categoria": P("string", "Categoría del programa o de la meta", list(CATEGORIAS)),
               "maximo_horas": P("number", "Máximo al día; 0 quita la meta"), "minimo_horas": P("number", "Mínimo al día; 0 quita la meta"),
-              "registro": P("string", "Pausar o reanudar lo que se anota", ["pausar", "reanudar"])}, solo_pc=True,
+              "registro": P("string", "Pausar o reanudar lo que se anota", ["pausar", "reanudar"])}, solo_pc=True, delicada=True,
              palabras=("es de proyecto", "es de estudio", "es un juego", "es de juego", "cuenta como", "maximo", "minimo", "meta de", "diario del pc", "uso del pc",
                        "deja de anotar", "horas al dia"))
 async def tiempo_ajustar(ctx, programa="", categoria="", maximo_horas=None, minimo_horas=None, registro=""):

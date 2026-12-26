@@ -4,7 +4,9 @@ Sin micrófono ni modelos: los detectores son falsos. Ejecutar: python -m tests.
 import io
 import sys
 import wave
+from ctypes import wintypes
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 
@@ -80,6 +82,46 @@ def main():
     oir(oido, (VOZ, 0.8), (NADA, 1.3))
     assert avisos[0] == "interrumpe" and avisos[1][0] == "orden"
     print("✓ hablarle encima lo calla y lo que dijiste cuenta como la orden")
+
+    class PortAudio:  # como el de verdad: solo mira qué micrófonos hay al iniciar
+        hay, vistos, _initialized = False, False, 1
+
+        def _terminate(self):
+            self._initialized -= 1
+
+        def _initialize(self):
+            self._initialized, self.vistos = self._initialized + 1, self.hay
+
+        def RawInputStream(self, **_):
+            if not self.vistos:
+                raise OSError("Error querying device -1")
+            return SimpleNamespace(start=lambda: None, stop=lambda: None, close=lambda: None, active=True)
+    antes, sys.modules["sounddevice"] = sys.modules.get("sounddevice"), PortAudio()
+    mic = o.Microfono(nuevo(siempre=True)[0])
+    assert not mic.ajustar() and not mic.abierto
+    sys.modules["sounddevice"].hay = True
+    mic.revisar()
+    assert mic.abierto and sys.modules["sounddevice"]._initialized == 1, "abre el micrófono que se conectó después de arrancar"
+    sys.modules.pop("sounddevice")
+    if antes:
+        sys.modules["sounddevice"] = antes
+    print("✓ encuentra el micrófono que se conecta después")
+
+    class Wts:
+        def WTSQuerySessionInformationW(self, _servidor, _sesion, _clase, datos, _n):
+            self.info = (wintypes.DWORD * 6)(1, 0, 1, 0, self.marca, 0)
+            datos._obj.contents = self.info
+            return self.responde
+
+        def WTSFreeMemory(self, _):
+            pass
+    real = conv.wtsapi32, conv.user32
+    conv.wtsapi32, conv.user32 = Wts(), SimpleNamespace(GetForegroundWindow=lambda: ventana)
+    for responde, marca, ventana, esperado in ((1, 0, 5, True), (1, 1, 5, False), (1, 1, 0, True), (0, 0, 5, False), (0, 0, 0, True)):
+        conv.wtsapi32.responde, conv.wtsapi32.marca = responde, marca
+        assert conv.pantalla_bloqueada() is esperado, (responde, marca, ventana)
+    conv.wtsapi32, conv.user32 = real
+    print("✓ sabe si la pantalla está bloqueada aunque haya una ventana activa")
 
     limpio = [conv.NOMBRE.sub("", t) for t in ("Oye Jarvis, ¿qué hora es?", "Hey, Yarvis. pon música", "Jarvis", "Abre el proyecto jarvis", "Oye, ¿llueve?")]
     assert limpio == ["qué hora es?", "pon música", "", "Abre el proyecto jarvis", "Oye, ¿llueve?"], limpio

@@ -42,6 +42,15 @@ assert "7 servos MG996R" in texto and "2 servos, 2 drivers L298N" in texto and "
 assert hechas == [("Compras del taller", ["2 servos", "2 drivers L298N"])]
 assert "No le falta nada" in corre(inv.inventario_falta(uso, "1 esp32"))
 assert "Le falta: 1 resistencia 220" in corre(inv.inventario_falta(uso, "resistencia 220")), "10k y 220 no son lo mismo"
+di("agregar", "tornillos M4x10", 2, "caja de servos MG90"), di("agregar", "cable USB para ESP32-C3"), di("agregar", "broca"), inv.cambiar(inv.buscar("broca")[0]["id"], nota="para el multímetro")
+texto = corre(inv.inventario_falta(uso, "2 servos MG90, 1 ESP32-C3, 1 multímetro"))
+assert texto.startswith("No tiene nada de eso") and "Le falta: 2 servos MG90, 1 ESP32-C3, 1 multímetro." in texto and texto.endswith("no lo conté: cable USB para ESP32-C3."), texto
+for varios, uno in (("cables dupont", "cable dupont"), ("leds rojos", "led rojo"), ("jumpers hembra", "jumper hembra"), ("motores paso", "motor paso"), ("pines", "pin"), ("condensadores 2,2uF", "condensador 2.2uF")):
+    di("agregar", varios, 40, "caja 9")
+    assert ": 45, en caja 9" in di("agregar", uno, 5), uno
+for lista, espera in (("10 resistencias de 4,7k", [(10, "resistencias de 4,7k")]), ("3 tornillos M3x10,2 tuercas", [(3, "tornillos M3x10"), (2, "tuercas")]), ("2 condensadores 2,2 uF,1 ESP32,2 leds", [(2, "condensadores 2,2 uF"), (1, "ESP32"), (2, "leds")]),
+                      ("1,5 metros de cable, 3 resistencias 4,7, 1 pin", [(1.5, "cable"), (3, "resistencias 4,7"), (1, "pin")])):
+    assert inv.leer_lista(lista) == espera, inv.leer_lista(lista)
 print("✓ compara un proyecto con lo que hay y anota lo que falta")
 
 assert "No borré nada" in corre(inv.inventario_quitar(uso, "tornillos")) and "Borré Resistencia 10k" in corre(inv.inventario_quitar(uso, "resistencias 10k"))
@@ -64,6 +73,6 @@ with TestClient(app) as c:
     ident = c.post("/api/inventario", json={"piezas": [{"nombre": "Motor N20", "cantidad": "3", "lugar": "caja 3"}]}).json()[0]["id"]
     assert c.post(f"/api/inventario/{ident}", json={"cantidad": 2, "minimo": 1}).json()["cantidad"] == 2 and "Quedan pocos" in di("gastar", "motor n20")
     assert c.post(f"/api/inventario/{ident}", json={"cantidad": "muchos"}).status_code == 400 and c.post("/api/inventario/999", json={"cantidad": 1}).status_code == 404
-    assert c.post("/api/inventario/falta", json={"necesita": "1 servo, 1 lipo"}).json() == {"tiene": ["1 servos MG996R en caja 2"], "falta": ["1 lipo"]}
+    assert c.post("/api/inventario/falta", json={"necesita": "1 servo, 1 lipo"}).json() == {"tiene": ["1 servos MG996R en caja 2"], "falta": ["1 lipo"], "parecido": []}
     assert c.post(f"/api/inventario/{ident}", json={"quitar": True}).json()["ok"] and c.get("/inventario").status_code == 200
 print("✓ la página, la foto y los datos malos")

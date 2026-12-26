@@ -5,7 +5,7 @@ import os
 import tempfile
 from pathlib import Path
 
-from jarvis import config
+from jarvis import config, extras
 from jarvis.extras import orden as o
 from jarvis.herramientas import HERRAMIENTAS, Contexto, relevantes
 
@@ -103,6 +103,80 @@ def main():
     assert not (base / "Repetidos").exists() and (base / "PDF").is_dir() and "No hay" in o.deshacer(plan["id"])
     print("✓ deshacer devuelve todo, avisa lo que ya no está y no pisa lo nuevo")
 
+    # la copia cuyo original se borró es la única que queda: no va a Repetidos
+    plan = corre(o.planear("Descargas", base))
+    copias = {i["origen"] for i in plan["items"] if i["carpeta"] == "Repetidos"}
+    assert copias == {"tarea - copia.docx", "tarea (1).docx"}, copias
+    (base / "tarea.docx").rename(raiz / "tarea.docx")
+    texto = o.aplicar(plan["id"])
+    assert "ya no es repetido" in texto and copias <= foto(base) and not (base / "Repetidos").exists(), texto
+    o.deshacer(plan["id"])
+    (raiz / "tarea.docx").rename(base / "tarea.docx")
+    for nombre in ("apunte.md", "copia de apunte.md"):  # aquí el original se mueve antes que su copia
+        (base / nombre).write_text("apunte")
+    plan = corre(o.planear("Descargas", base))
+    o.aplicar(plan["id"])
+    assert {"Documentos/apunte.md", "Repetidos/copia de apunte.md"} <= foto(base)
+    o.deshacer(plan["id"])
+    for nombre in ("apunte.md", "copia de apunte.md"):
+        (base / nombre).unlink()
+    print("✓ una copia sin su original no se manda a Repetidos")
+
+    # aplicar por voz respeta lo que se desmarcó y los nombres corregidos en la página
+    plan = corre(o.planear("Descargas", base))
+    ids = {i["origen"]: i["id"] for i in plan["items"]}
+    assert o.marcar(plan["id"], {ids["guia.pdf"]: "guía de ondas.pdf"})
+    assert "moví 1 archivo." in corre(o.orden_aplicar(None, "descargas")) and "PDF/guía de ondas.pdf" in foto(base) and "foto.png" in foto(base)
+    assert not o.marcar(plan["id"], {}), "ya aplicado no se cambia"
+    # treinta propuestas y un orden que no movió nada no tapan ni borran el que sí movió
+    for _ in range(o.GUARDADOS + 3):
+        corre(o.planear("Descargas", base))
+    assert len(o.todos()) == o.GUARDADOS + 1 and o.leer(plan["id"])
+    vacio = corre(o.planear("Descargas", base))
+    o.aplicar(vacio["id"], {})
+    # con la carpeta desconectada o mudada no se da nada por perdido
+    lejos = base.rename(raiz / "Lejos")
+    assert "No encuentro la carpeta" in corre(o.orden_deshacer(None)) and o.leer(plan["id"])["estado"] == "aplicado"
+    base.mkdir()
+    assert "No encontré ninguno" in corre(o.orden_deshacer(None)) and o.leer(plan["id"])["estado"] == "aplicado"
+    base.rmdir()
+    lejos.rename(base)
+    assert "Devolví 1 archivo" in corre(o.orden_deshacer(None)) and foto(base) == vuelta
+    print("✓ por voz se aplica lo marcado; deshacer encuentra el orden que sí movió y espera a que vuelva la carpeta")
+
+    # la página leyendo el plan justo al guardar: se reintenta, y si no hay forma el archivo no queda como movido
+    plan, reemplazar, esperar, fallos = corre(o.planear("Descargas", base)), os.replace, o.time.sleep, [2]
+
+    def ocupado(*a):
+        fallos[0] -= 1
+        if fallos[0] >= 0:
+            raise PermissionError("abierto")
+        return reemplazar(*a)
+    os.replace, o.time.sleep = ocupado, lambda _s: None
+    try:
+        assert "se quedaron" not in o.aplicar(plan["id"]) and not [i for i in o.leer(plan["id"])["items"] if i.get("error")]
+        o.deshacer(plan["id"])
+        plan, fallos[0] = corre(o.planear("Descargas", base)), 20
+        o.aplicar(plan["id"])
+    finally:
+        os.replace, o.time.sleep = reemplazar, esperar
+    malo = [i for i in o.leer(plan["id"])["items"] if i.get("error")]
+    assert len(malo) == 1 and "movido" not in malo[0] and (base / malo[0]["origen"]).exists(), malo
+    o.deshacer(plan["id"])
+    assert foto(base) == vuelta
+    print("✓ aguanta que alguien esté leyendo el plan")
+
+    # una página guardada completa no se separa de su carpeta
+    for nombre in ("Receta", "Suelta"):
+        (base / f"{nombre}.html").write_text(nombre)
+    (base / "Receta_files").mkdir()
+    plan = o.explorar("Descargas", base)
+    assert "Suelta.html" in {i["origen"] for i in plan["items"]} and "Receta.html" not in {i["origen"] for i in plan["items"]} and any("página web" in q for q in plan["quietos"])
+    (base / "Receta.html").unlink()
+    (base / "Suelta.html").unlink()
+    (base / "Receta_files").rmdir()
+    print("✓ las páginas web guardadas no se separan de su carpeta")
+
     if config.ES_WINDOWS:
         plan = corre(o.planear("Descargas", base))
         o.aplicar(plan["id"])
@@ -151,6 +225,16 @@ def main():
             async def rota(*_a, _m=mala, **_k):
                 return _m
             assert not corre(o.nombrar(item, base, rota)) and item["nombre"] == "igual", mala
+        # por voz nada va a la IA si no lo pide
+        pedidos.clear()
+        extras.JARVIS = extras.Jarvis(None, ia, None, None)
+        try:
+            sin_ia = corre(o.ordenar_carpeta(Contexto(router=None, memoria=None), "descargas"))
+            assert not pedidos and "Escaneos sin nombre: 3" in sin_ia and "va a la IA" in sin_ia, sin_ia
+            assert "Le puse nombre a 1" in corre(o.ordenar_carpeta(Contexto(router=None, memoria=None), "descargas", nombrar_escaneos=True)) and len(pedidos) == 1
+        finally:
+            extras.JARVIS = None
+        o.aplicar(o.todos()[0]["id"], {})  # ese plan ya no queda pendiente
         o.aplicar(plan["id"])
         assert "PDF/Física - Guía ondas sonido 2024-05-12.pdf" in foto(base)
         o.deshacer(plan["id"])
@@ -177,6 +261,8 @@ def main():
     nuevo = c.post("/api/orden", json={"carpeta": "Descargas"}).json()
     uno = nuevo["items"][0]
     assert c.post(f"/api/orden/{nuevo['id']}/aplicar", json={"items": "todo"}).status_code == 404
+    assert c.post(f"/api/orden/{nuevo['id']}/marcar", json={"items": {uno["id"]: "x"}}).json()["ok"] and c.get(f"/api/orden/{nuevo['id']}").json()["elegidos"] == {uno["id"]: "x"}
+    assert c.post(f"/api/orden/{nuevo['id']}/marcar", json={"items": []}).status_code == 404 and c.post("/api/orden/nada/marcar", json={"items": {}}).status_code == 404
     r = c.post(f"/api/orden/{nuevo['id']}/aplicar", json={"items": {uno["id"]: uno["nombre"]}}).json()
     assert "moví 1 archivo." in r["texto"] and r["plan"]["estado"] == "aplicado", r
     assert c.get("/api/orden").json()["historial"][0]["movidos"] == 1 and c.get("/api/orden/nada").status_code == 404

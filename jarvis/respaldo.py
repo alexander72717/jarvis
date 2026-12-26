@@ -19,7 +19,7 @@ log = logging.getLogger("jarvis.respaldo")
 CARPETA = config.DATOS / "respaldos"
 CONSERVAR = 7
 HORA = 3  # de madrugada, cuando nadie está usando JARVIS
-SIN_COPIA = {"respaldos", "podcasts", "archivos", "edge_lateral", "impresion3d", "previas3d", "visor", "voces", "muestras_voz"}
+SIN_COPIA = {"diario.db", "respaldos", "podcasts", "archivos", "edge_lateral", "impresion3d", "previas3d", "visor", "voces", "muestras_voz"}
 SECRETOS = {"clave.txt", "pases.json", "vapid_privada.pem", "push.json"}
 
 

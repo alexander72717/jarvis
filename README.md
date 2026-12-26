@@ -244,7 +244,7 @@ Todo está en **clic derecho en la isla → Todo lo que sabe hacer** (o `/mas` e
 | **Podcast** | Tus apuntes contados por dos voces | «Hazme un podcast de…» |
 | **Tutor** | Te guía con preguntas en vez de darte la respuesta | «Ayúdame a entender…» |
 | **Clases** | Graba solo cuando se lo pides, transcribe, resume y saca tareas; el audio se borra después | «Graba la clase de…» |
-| **Tu día** | En qué se fue el tiempo en el PC (solo nombres de programas, en este PC, se pausa en `/tiempo`) | «¿En qué se me fue el día?» |
+| **Tu día** | En qué se fue el tiempo en el PC (solo nombres de programas; se guarda en este PC, no entra en los respaldos y se pausa en `/tiempo`; la IA solo ve lo que le preguntes) | «¿En qué se me fue el día?» |
 | **Orden** | Propone cómo ordenar Descargas y se puede deshacer | «Ordena mis descargas» |
 | **Bitácora** | Arma el informe de un proyecto con sus fotos y cambios | «Arma la bitácora de…» |
 | **Exposición** | Cronómetro, notas y control de diapositivas desde el celular | «Modo exposición» |
@@ -252,7 +252,7 @@ Todo está en **clic derecho en la isla → Todo lo que sabe hacer** (o `/mas` e
 | **Inventario** | Qué componentes tienes, dónde y qué falta | «Guardé 10 M3x10 en el cajón 2» |
 | **Cohete** | Horas buenas para lanzar según el viento, y revisión del CSV de un vuelo | «¿A qué hora puedo lanzar mañana?» |
 | **Placas** | Monitor serial que explica por qué falla un ESP32 y en qué línea del programa (solo lee) | «Vigila la placa» |
-| **Avisos** | Cualquier programa puede avisarte: `python scripts\avisar.py "Terminó"` | |
+| **Avisos** | Cualquier programa puede avisarte: `python scripts\avisar.py -- npm run build` avisa cuando ese comando acabe, y si falló | |
 
 **Soltar archivos:** arrastra uno o varios sobre la isla y quédate quieto medio segundo. JARVIS te ofrece resumirlos, hacer tarjetas, unirlos en un PDF, mandarlos al celular…
 

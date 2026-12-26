@@ -243,13 +243,20 @@ class Microfono:
                 return True
             import sounddevice as sd
 
-            try:
-                self.flujo = sd.RawInputStream(samplerate=HZ, blocksize=BLOQUE, channels=1, dtype="int16", callback=self._llega)
-                self.flujo.start()
-                self.abierto = True
-            except Exception as e:  # noqa: BLE001 - sin micrófono, o Windows no da permiso
-                print(f"no pude abrir el micrófono: {e}")
-                self.flujo = None
+            for otra_vez in (False, True):
+                try:
+                    if otra_vez:  # PortAudio no se entera de lo que se conecta después: así vuelve a mirar qué micrófonos hay
+                        if sd._initialized:
+                            sd._terminate()
+                        sd._initialize()
+                    self.flujo = sd.RawInputStream(samplerate=HZ, blocksize=BLOQUE, channels=1, dtype="int16", callback=self._llega)
+                    self.flujo.start()
+                    self.abierto = True
+                    break
+                except Exception as e:  # noqa: BLE001 - sin micrófono, o Windows no da permiso
+                    self.flujo = None
+                    if otra_vez:
+                        print(f"no pude abrir el micrófono: {e}")
             return self.abierto
 
     def cerrar(self):

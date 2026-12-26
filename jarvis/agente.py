@@ -287,6 +287,8 @@ class Agente:
         self.memoria.guardar_mensaje(sesion, msg_usuario)
 
         historial = self.memoria.historial(sesion, 20)
+        ajeno_antes = candado.a_la_vista(historial[:-1], herramientas.HERRAMIENTAS)  # antes de recortar: ahí van los enlaces que ya se vieron
+        dicho = "\n".join(m["content"] for m in historial[:-1] if m["role"] == "user" and isinstance(m.get("content"), str)) + "\n" + texto
         # resultados de herramientas de turnos pasados: solo un resumen (ahorra miles de tokens por petición)
         for m in historial[:-1]:
             if m["role"] == "tool" and len(m["content"]) > 300:
@@ -428,7 +430,9 @@ class Agente:
                 await emit({"type": "herramienta", "nombre": c["name"], "args": args, "estado": "inicio"})
                 autorizada = None
                 ficha = herramientas.HERRAMIENTAS.get(c["name"])
-                if herramientas.es_peligrosa(c["name"]) or (ajeno and candado.pide_permiso(c["name"], args, texto, ajeno, ficha)):
+                encargo = not ajeno and c["name"] in candado.ENCARGOS and ORDEN_MEMORIA.search(texto)
+                if herramientas.es_peligrosa(c["name"]) or ((ajeno or ajeno_antes) and not encargo
+                                                            and candado.pide_permiso(c["name"], args, dicho, ajeno_antes + ajeno, ficha)):
                     ok = autorizada = await confirmar(c["name"], args)
                     resultado = await herramientas.ejecutar(c["name"], args, ctx) if ok else "El usuario NO autorizó esta acción. No la ejecutes ni insistas."
                 else:

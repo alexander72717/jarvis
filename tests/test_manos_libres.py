@@ -1,6 +1,8 @@
 """La conversación por voz de principio a fin: lo llamas, preguntas, responde, lo interrumpes y te despides.
 Sin micrófono, sonido, red ni ventanas a la vista. Ejecutar: python -m tests.test_manos_libres
 """
+import importlib.machinery
+import importlib.util
 import json
 import sys
 import tempfile
@@ -8,6 +10,7 @@ import time
 import tkinter as tk
 import urllib.parse
 from pathlib import Path
+from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 import jarvis_conversacion as conv  # noqa: E402
@@ -38,6 +41,8 @@ def main():
     sonando = {"si": False}
     puestos = {"si": True}
     conv.audifonos.puestos = lambda: puestos["si"]
+    bloqueada = {"si": False}
+    conv.pantalla_bloqueada = lambda: bloqueada["si"]
 
     def mci(orden):
         if orden.startswith("play jarvis_voz"):
@@ -146,8 +151,52 @@ def main():
     oir(c.oido, (NADA, 7.5))
     hasta(lambda: c.estado == "espera", "sin orden no cambia nada")
     assert not c.dictando and len(escrito) == 2 and not c.mic.abierto
+    c.empezar_mic(espera=6)
+    c.seguida = True
+    oir(c.oido, (VOZ, 0.5))
+    dicho[0] = "más corto"
+    c.evento({"type": "dictar", "para": "editar"})
+    assert c.oido.modo == "grabando" and c.dictando == "editar" and not c.seguida, "la tecla empieza a dictar aunque siguiera escuchando"
+    oir(c.oido, (VOZ, 1), (NADA, 1.3))
+    hasta(lambda: len(escrito) == 3 and c.estado == "espera", "la orden dicha tras la tecla")
+    assert escrito[2] == ("/api/editar", {"orden": "más corto"}) and len(enviados) == 4
     print("✓ dictar y cambiar texto van al programa, no a JARVIS")
+
+    bloqueada["si"] = True
+    c.atender_nombre(True)
+    for que, preparar in (("nombre", c.oido.dormir), ("interrumpe", c.oido.vigilar)):
+        preparar()
+        oir(c.oido, (NOMBRE, 0.08) if que == "nombre" else (VOZ, 0.8))
+        assert c.oido.modo == "grabando"
+        hasta(lambda: c.oido.modo == "dormido", f"bloqueado no atiende ({que})")
+    c.por_voz, c.silencio = True, True
+    c._seguir_escuchando()
+    assert c.oido.modo == "dormido" and not c.silencio and len(enviados) == 4, "bloqueado no sigue escuchando y devuelve la música"
+    print("✓ con la pantalla bloqueada no atiende a nadie")
     raiz.destroy()
+
+    # la isla de verdad con su menú, sin hilos, red ni ventanas a la vista
+    ruta = str(Path(conv.__file__).with_name("jarvis_lateral.pyw"))
+    lat = importlib.util.module_from_spec(importlib.util.spec_from_loader("jarvis_lateral", importlib.machinery.SourceFileLoader("jarvis_lateral", ruta)))
+    sys.dont_write_bytecode = True
+    lat.__spec__.loader.exec_module(lat)
+    import jarvis_isla
+
+    jarvis_isla.Isla, jarvis_isla.recibir_archivos = lambda *_: SimpleNamespace(), lambda *_: None
+    lat.PREFS, lat.URL = carpeta / "lateral.json", "http://127.0.0.1:9"
+    lat.threading = SimpleNamespace(Thread=lambda **_: SimpleNamespace(start=lambda: None))
+    lat.Lateral.mostrar = lambda self: None
+    isla = lat.Lateral()
+    o.Microfono.abrir = lambda mic: False
+    isla.alternar_oido()
+    assert not isla.prefs["oido"] and not isla.conv.oido.siempre, "si no se pudo activar, no abre el micrófono más tarde"
+    isla.conv.atender_nombre(True)
+    assert isla.isla.voz()[1] is False, "sin micrófono abierto no dice que atiende"
+    o.Microfono.abrir = abrir
+    isla.conv.mic.revisar()
+    assert isla.isla.voz()[1] is True, "activado al arrancar, sigue intentando hasta que haya micrófono"
+    isla.raiz.destroy()
+    print("✓ el menú y el punto de la isla dicen la verdad sobre el micrófono")
 
 
 if __name__ == "__main__":

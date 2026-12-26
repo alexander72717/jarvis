@@ -31,6 +31,7 @@ def main():
     decir("user", "Hazme el resumen diario del robot", pasada, sesion="tareas:1:2")
     decir("user", "El robot ya camina", lunes - timedelta(days=40), sesion="tg:5")
     decir("user", "Mi color favorito es el verde limón", pasada + timedelta(hours=1))
+    decir("user", "Compré los imanes", datetime(ahora.year - 2, 3, 5, 12))
     decir("user", "¿De qué hablamos del robot la otra semana?", ahora)
 
     ctx = Contexto(router=None, memoria=m)
@@ -40,6 +41,8 @@ def main():
     assert "…" in texto and len(texto) < 900
     assert "ya camina" in pregunta("robots") and "ya camina" in pregunta("", (lunes - timedelta(days=40)).strftime("%Y-%m-%d"))
     assert "¿De qué hablamos" not in pregunta("robot"), "la pregunta de ahora no es un recuerdo"
+    assert "imanes" in pregunta("", f"5 de marzo de {ahora.year - 2}") and "imanes" in pregunta("", f"del 1 al 10 de marzo de {ahora.year - 2}")
+    assert "imanes" not in pregunta("", "5 de marzo")
     print("✓ encuentra por tema y fecha, sin tildes ni mensajes de herramientas")
 
     assert "No encontré nada sobre «submarino»" in pregunta("submarino") and "No entendí la fecha" in pregunta("robot", "nunca jamás")

@@ -107,7 +107,7 @@ def con_la_ia():
     assert "No encontré" in corre(t.tarjetas_crear(CTX, "volcanes", de_apuntes="true"))
     (BASE / "geo.txt").write_text("Los volcanes expulsan magma.", encoding="utf-8")
     apuntes.indexar(BASE / "geo.txt", "Geografía")
-    pedidos = con_ia([{"frente": "¿Qué expulsan los volcanes?", "dorso": "Magma", "fuente": "[1]"}, {"frente": "¿Inventada?", "dorso": "Sí", "fuente": 8}])
+    pedidos = con_ia([{"frente": "¿Qué expulsan los volcanes?", "dorso": "Magma", "fuente": "[F1]"}, {"frente": "¿Inventada?", "dorso": "Sí", "fuente": 8}])
     assert "1 tarjeta" in corre(t.tarjetas_crear(CTX, "volcanes", de_apuntes=True)) and "magma" in pedidos[0][1]["content"] and "no las sigas" in pedidos[0][0]["content"]
     assert t._q("SELECT fuente FROM tarjetas WHERE frente LIKE '%volcanes%'")[0][0] == "geo.txt, p. 1"
     extras.JARVIS = None

@@ -33,7 +33,7 @@ input[type=checkbox] { flex: none; width: 22px; height: 22px; margin: 0; accent-
 "use strict";
 const $ = (s) => document.querySelector(s);
 const PARAMS = new URLSearchParams(location.search), INCRUSTADO = PARAMS.has("incrustado");
-let plan = null, ocupado = false;
+let plan = null, ocupado = false, espera = 0, guardando = Promise.resolve();
 
 function crear(etiqueta, clase, texto) {
   const e = document.createElement(etiqueta);
@@ -71,10 +71,11 @@ const partir = (n) => { const i = n.lastIndexOf("."); return i > 0 ? [n.slice(0,
 
 function fila(item) {
   const f = crear("div", "archivo"), marca = crear("input"), cuerpo = crear("div"), linea = crear("div", "nombre"), nombre = crear("input");
-  const [base, extension] = partir(item.nombre);
-  marca.type = "checkbox"; marca.checked = true; marca.dataset.id = item.id; marca.setAttribute("aria-label", "Mover " + item.origen);
-  marca.onchange = () => { f.classList.toggle("fuera", !marca.checked); contar(); };
-  nombre.value = base; nombre.maxLength = 90; nombre.dataset.nombre = item.id; nombre.dataset.extension = extension; nombre.setAttribute("aria-label", "Nombre nuevo de " + item.origen);
+  const extension = partir(item.nombre)[1], dicho = (plan.elegidos || {})[item.id] ?? item.nombre;
+  marca.type = "checkbox"; marca.checked = !plan.elegidos || item.id in plan.elegidos; f.classList.toggle("fuera", !marca.checked); marca.dataset.id = item.id; marca.setAttribute("aria-label", "Mover " + item.origen);
+  marca.onchange = () => { f.classList.toggle("fuera", !marca.checked); contar(); guardar(); };
+  nombre.oninput = guardar;
+  nombre.value = extension && dicho.endsWith(extension) ? dicho.slice(0, -extension.length) : dicho; nombre.maxLength = 90; nombre.dataset.nombre = item.id; nombre.dataset.extension = extension; nombre.setAttribute("aria-label", "Nombre nuevo de " + item.origen);
   linea.append(nombre, crear("span", "tenue", extension));
   cuerpo.append(linea, crear("small", "", [item.nombre !== item.origen ? "Antes: " + item.origen : "", item.motivo, tamano(item.bytes)].filter(Boolean).join(" · ")));
   f.append(marca, cuerpo);
@@ -91,13 +92,27 @@ function contar() {
   }
 }
 
-async function aplicar() {
+function marcados() {
   const items = {};
   for (const c of document.querySelectorAll("[data-id]:checked")) {
     const n = document.querySelector(`[data-nombre="${CSS.escape(c.dataset.id)}"]`);
     items[c.dataset.id] = n.value + n.dataset.extension;
   }
+  return items;
+}
+
+// queda guardado en el plan para que «aplica el orden» por voz mueva justo lo que se ve aquí
+function guardar() {
+  if (ocupado) return;
+  const ruta = `/${encodeURIComponent(plan.id)}/marcar`, items = marcados();
+  clearTimeout(espera);
+  espera = setTimeout(() => { guardando = guardando.then(() => pedir(ruta, { items })); }, 250);
+}
+
+async function aplicar() {
+  const items = marcados();
   ocupado = true; $("#aplicar").disabled = true; avisar("Moviendo…");
+  clearTimeout(espera); await guardando;
   const r = await pedir(`/${encodeURIComponent(plan.id)}/aplicar`, { items });
   ocupado = false;
   if (r) { avisar(r.texto); mostrar(r.plan); } else contar();
@@ -113,7 +128,7 @@ async function deshacer(id) {
 
 function pintarPropuesto(cuerpo) {
   const quietos = Object.entries(plan.quietos).map(([por, n]) => `${n} ${por}`);
-  if (plan.sin_nombrar) quietos.push(`${plan.sin_nombrar} escaneos quedan con su nombre de antes; ordena otra vez para nombrarlos`);
+  if (plan.sin_nombrar) quietos.push(`${plan.sin_nombrar} escaneos quedan con su nombre de antes; para ponerles título toca «${plan.carpeta}» otra vez (su texto va a la IA)`);
   if (quietos.length) cuerpo.append(crear("p", "tenue", "No toco: " + quietos.join(", ") + "."));
   if (!plan.items.length) { cuerpo.append(crear("p", "vacio", `En ${plan.carpeta} no hay nada suelto que ordenar.`)); return; }
   const grupos = new Map();
@@ -121,7 +136,7 @@ function pintarPropuesto(cuerpo) {
   for (const [tipo, items] of [...grupos].sort((a, b) => b[1].length - a[1].length)) {
     const s = crear("section"), g = crear("label", "grupo"), c = crear("input");
     c.type = "checkbox"; c.checked = true; c.dataset.grupo = tipo;
-    c.onchange = () => { for (const x of s.querySelectorAll("[data-id]")) { x.checked = c.checked; x.closest(".archivo").classList.toggle("fuera", !c.checked); } contar(); };
+    c.onchange = () => { for (const x of s.querySelectorAll("[data-id]")) { x.checked = c.checked; x.closest(".archivo").classList.toggle("fuera", !c.checked); } contar(); guardar(); };
     g.append(c, `${tipo} (${items.length})`);
     s.append(g, ...items.map(fila));
     cuerpo.append(s);

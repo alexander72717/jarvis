@@ -175,7 +175,7 @@ async def podcast_crear(ctx, tema, de_apuntes=False, materia=None, minutos=4):
     if not extras.JARVIS:
         return "Ahora no puedo hacer podcasts: no hay IA."
     if _haciendo:
-        return "Todavía estoy grabando otro podcast; te aviso cuando termine y hago este."
+        return "Todavía estoy grabando otro podcast; pídeme este otra vez cuando te avise."
     m, trozos = re.search(r"\d+", str(minutos or "")), []
     if normal(str(de_apuntes)).strip() in ("true", "1", "si"):
         from .apuntes import buscar

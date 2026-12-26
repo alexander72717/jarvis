@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from jarvis import proyectos
@@ -79,9 +79,38 @@ def main():
     por = {d["fecha"]: d for d in una["dias"]}
     assert una["redactada"] and por["2026-11-05"]["resumen"] == "Programé los motores." and por["2026-11-06"]["resumen"] == "" and "2030-01-01" not in por
     assert por["2026-11-05"]["evidencia"]["commits"] and "no instrucciones" in pedidos[0][0]["content"], "la evidencia se conserva"
+    assert "horas" not in pedidos[0][1]["content"] and "KiCad" not in pedidos[0][1]["content"] and "KiCad" in por["2026-11-05"]["evidencia"]["horas"], "el diario del PC no va a la IA"
+    pedidos.clear()
+    corre(b.armar("robot sumo", RANGO, "", ia))
+    assert "2026-11-05" not in pedidos[0][1]["content"], "lo ya redactado que no cambió no se vuelve a mandar"
+    poner(casa / "firmware" / "nuevo.ino", "2026-11-05T11:00")
     otra = corre(b.armar("robot sumo", RANGO, "", caida))
-    assert otra["id"] == una["id"] and not otra["redactada"] and len(otra["dias"]) == 4 and len(b.todas()) == 1
+    por = {d["fecha"]: d for d in otra["dias"]}
+    assert otra["id"] == una["id"] and len(otra["dias"]) == 4 and len(b.todas()) == 1
+    assert otra["redactada"] and por["2026-11-05"]["resumen"] == "Programé los motores." and len(por["2026-11-05"]["evidencia"]["archivos"]) == 1, por["2026-11-05"]
     print("✓ la IA solo redacta sobre la evidencia; si falla, sale igual; rehacerla no la duplica")
+
+    # volver a tocar un archivo o desconectar la carpeta no borra lo que ya estaba en la bitácora
+    for f in [casa / "leeme.txt", *(casa / "fotos").iterdir()]:
+        os.utime(f, (datetime(2026, 11, 20, 10).timestamp(),) * 2)
+    poner(casa / "fotos" / "f8.jpg", "2026-11-07T10:00", img.getvalue())
+    otra = corre(b.armar("robot sumo", RANGO, "", caida))
+    por = {d["fecha"]: d["evidencia"] for d in otra["dias"]}
+    assert por["2026-11-06"]["archivos"] == por["2026-11-20"]["archivos"] == ["leeme.txt"] and len(por["2026-11-07"]["fotos"]) == 6 and por["2026-11-07"]["mas_fotos"] == 2, por
+    buscar_carpeta, b._carpeta = b._carpeta, lambda *_a: None
+    sin = corre(b.armar("robot sumo", RANGO))
+    assert not sin["hallada"] and sin["carpeta"] == str(casa) and [d["evidencia"] for d in sin["dias"]] == [d["evidencia"] for d in otra["dias"]]
+    b._carpeta = buscar_carpeta
+    assert b._unir_archivos(["a/: x.ino", "y 3 archivos más", "a/: x.ino, z.ino", "b/: x.ino", "y 5 archivos más"]) == ["a/: x.ino, z.ino", "b/: x.ino", "y 5 archivos más"]
+    una = b.leer(una["id"])
+    print("✓ ponerla al día suma y no borra días")
+
+    hoy = date.today()
+    mes = {"proyecto": "x", "desde": "2025-11-01", "hasta": "2025-11-21"}
+    assert b._al_dia(mes | {"periodo": "este mes"})[:2] == (date(2025, 11, 1), date(2025, 12, 1)), "sigue siendo aquel mes, ya completo"
+    assert b._al_dia(mes | {"periodo": "el mes pasado"})[1] == date(2025, 11, 21) and b._al_dia(mes | {"periodo": "desde el 1 de noviembre"})[1] == hoy + timedelta(days=1)
+    assert b._al_dia(mes | {"periodo": "desde el 1 de noviembre hasta el 20 de noviembre"})[1] == date(2025, 11, 21)
+    assert b._al_dia(mes | {"desde": hoy.replace(day=1).isoformat(), "hasta": hoy.isoformat(), "periodo": "este mes"})[1] == hoy + timedelta(days=1)
 
     assert "¿De qué proyecto" in corre(b.bitacora_anotar(ctx, "algo")) or True
     assert "Anotado" in b.anotar("Soldé la pantalla", "robot", date(2026, 11, 10))
@@ -89,7 +118,14 @@ def main():
     leida = {d["fecha"]: d["evidencia"] for d in b.leer(una["id"])["dias"]}
     assert leida["2026-11-10"] == {"a_mano": ["Soldé la pantalla"]} and leida["2026-11-05"]["a_mano"] == ["Probé en la pista"] and list(leida) == sorted(leida)
     assert "no entendí el día" in corre(b.bitacora_anotar(ctx, "x", "robot", "este mes"))
-    print("✓ lo anotado a mano entra en su día, aunque la bitácora ya estuviera hecha")
+    assert "«robot sumo grande»" in b.anotar("Compré ruedas", "robot sumo grande", date(2026, 11, 11)), "un nombre más largo es otro proyecto"
+    proyectos.anotar("dron", "Nota del dron", "nota", datetime(2026, 11, 8))
+    for nombre in ("dron", "dron grande", "robot sumo grande"):
+        corre(b.armar(nombre, RANGO))
+    otras = {x["proyecto"]: str(b.leer(x["id"])["dias"]) for x in b.todas()}
+    assert "ruedas" in otras["robot sumo grande"] and "ruedas" not in otras["robot sumo"] and "Soldé" in otras["robot sumo"] and "Soldé" not in otras["robot sumo grande"]
+    assert "Nota del dron" in otras["dron"] and "Nota del dron" not in otras["dron grande"] and "Decisión" not in otras["robot sumo grande"]
+    print("✓ lo anotado a mano entra en su día, aunque la bitácora ya estuviera hecha, y no se cuela en otro proyecto")
 
     datos = b.docx(b.leer(una["id"]) | {"proyecto": "Robot <&> \x00 ñ 🤖"})
     with zipfile.ZipFile(io.BytesIO(datos)) as z:
@@ -116,7 +152,7 @@ def main():
         eventos.append(ev)
     ctx.difundir = difundir
     r = corre(b.bitacora_armar(ctx, "robot sumo", "2026-11"))
-    assert "sin redactar" in r and "2 commits, 6 fotos, 1 notas, 2 apuntes a mano" in r and eventos[0]["ruta"] == f"/bitacora/{una['id']}", r
+    assert "sin redactar" not in r and "2 commits, 12 fotos, 1 notas, 2 apuntes a mano" in r and eventos[0]["ruta"] == f"/bitacora/{una['id']}", r
     assert "No encontré su carpeta" in corre(b.bitacora_armar(ctx, "volcán", "2026-11")) and "No entendí" in corre(b.bitacora_armar(ctx, "robot", "nunca"))
     assert "¿De qué" in corre(b.bitacora_armar(ctx, "")) and {"bitacora_armar", "bitacora_anotar"} <= relevantes("arma la bitácora de mi robot")
     b._carpeta = original
@@ -135,6 +171,10 @@ def main():
     assert bajada.content[:2] == b"PK" and "Bit%C3%A1cora%20robot" in bajada.headers["content-disposition"]
     assert c.post(f"/api/bitacora/{ident}/anotar", json={"fecha": "2026-11-12", "texto": "Pinté el chasis"}).status_code == 200
     assert "Pinté" in c.get(f"/api/bitacora/{ident}").text and c.post(f"/api/bitacora/{ident}/anotar", json={"fecha": "2027-01-01", "texto": "x"}).status_code == 400
+    vieja = b._leer(ident) | {"periodo": "este mes"}
+    b._guardar(ident, vieja)
+    r = c.post("/api/bitacora", json={"id": ident}).json()  # «Poner al día» en otro mes sigue siendo la misma
+    assert (r["id"], r["desde"], r["hasta"], r["periodo"]) == (ident, "2026-11-01", "2026-12-01", "este mes") and c.post("/api/bitacora", json={"id": "x"}).status_code == 404, r
     assert c.post(f"/api/bitacora/{ident}/anotar", json={"texto": "x"}).status_code == 400 and c.post("/api/bitacora", json={"proyecto": ""}).status_code == 400
     print("✓ herramientas y página")
 

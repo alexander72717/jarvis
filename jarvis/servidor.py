@@ -174,7 +174,7 @@ async def explicar_seleccion():
     from . import escritorio
 
     inicio = time.perf_counter()
-    texto = (await asyncio.to_thread(escritorio.seleccion)).strip()[:4000]  # antes de abrir nada: Ctrl+C va al programa activo
+    texto = (await asyncio.to_thread(escritorio.seleccion) or "").strip()[:4000]  # antes de abrir nada: Ctrl+C va al programa activo
     if _lateral_vivo():
         LATERAL["abrir"] += 1
     if not texto:
@@ -884,11 +884,7 @@ async def escribir_en_pc(request: Request, datos: dict = Body(...)):
     """Dictado: escribe en el programa activo. Solo desde este PC."""
     if not _es_local(request) or not config.ES_WINDOWS:
         return JSONResponse({"ok": False}, 403)
-    from . import control_remoto
-
-    texto = await pluma.pulir(str(datos.get("texto", ""))[:4000], completar_rapido)
-    await asyncio.to_thread(control_remoto.escribir, texto)
-    return {"ok": True}
+    return {"ok": True, "nota": await pluma.dictar(str(datos.get("texto", ""))[:4000], completar_rapido)}
 
 
 @app.post("/api/editar")

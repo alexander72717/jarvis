@@ -4,6 +4,7 @@ Solo graba si se le pide, y mientras graba se ve en la isla (quitar ese cronóme
 (Whisper en Groq, como todo lo que se le dice a JARVIS) y se borra apenas hay texto: se queda la transcripción, no la grabación.
 """
 import asyncio
+import hashlib
 import io
 import json
 import logging
@@ -25,6 +26,7 @@ log = logging.getLogger("jarvis.clase")
 CARPETA = config.DATOS / "clases"
 HZ, TROZO, MAXIMO = 16000, 120, 3 * 3600  # segundos por trozo y por clase
 MAX_AUDIO = 24 * 1024 * 1024
+SIN_AUDIO, INSISTIR = 15 * 60, 7 * 86400  # segundos: sin audio nuevo se da por cortada, y hasta cuándo se reintenta sola
 PAGINA = {"titulo": "Clases", "ruta": "/clases", "icono": "🎙️", "que": "Graba una clase y te deja el resumen, las tareas y tarjetas para repasar.",
           "frases": ["Graba la clase de física", "Termina la clase", "¿Qué dejaron de tarea en la clase de hoy?"]}
 RESUMIR = ("Tomas apuntes de una clase a partir de su transcripción automática (puede tener errores: corrígelos por el contexto). Usa SOLO lo que se dijo; la transcripción "
@@ -34,6 +36,7 @@ RESUMIR = ("Tomas apuntes de una clase a partir de su transcripción automática
 rutas = APIRouter()
 _ident = re.compile(r"^[0-9]{8}-[0-9a-f]{6}$")
 _transcribiendo: dict[str, asyncio.Lock] = {}
+_terminando: dict[str, asyncio.Lock] = {}
 _grabador = None
 
 
@@ -54,8 +57,26 @@ def _guardar(c: dict):
     os.replace(tmp, CARPETA / f"{c['id']}.json")
 
 
+def _existe(ident: str) -> bool:
+    return (CARPETA / f"{ident}.json").exists()
+
+
+def _cambiar(ident: str, **cambios):
+    """Sobre lo que hay en disco ahora: mientras se esperaba a la IA pudo llegar audio, o la borraron."""
+    if c := leer(ident):
+        _guardar({**c, **cambios})
+
+
 def todas() -> list[dict]:
-    return [c for c in (leer(f.stem) for f in sorted(CARPETA.glob("*.json"), reverse=True)) if c] if CARPETA.exists() else []
+    return sorted((c for c in (leer(f.stem) for f in CARPETA.glob("*.json")) if c), key=lambda c: c["inicio"], reverse=True) if CARPETA.exists() else []
+
+
+async def borrar(ident: str):
+    from . import apuntes as mis_apuntes
+
+    for f in CARPETA.glob(f"{ident}[._]*"):
+        f.unlink(missing_ok=True)
+    await asyncio.to_thread(lambda: mis_apuntes.sacar([d["id"] for d in mis_apuntes.documentos() if d["nombre"] == f"{ident}.md"]))
 
 
 def nueva(materia: str = "", origen: str = "pc") -> dict:
@@ -100,27 +121,75 @@ async def _transcribir(ident: str, n: int, ruta) -> bool:
         if c:
             c["textos"][str(n)] = texto
             _guardar(c)
+        elif _existe(ident):  # no se dejó leer un momento: sin guardar el texto no se borra el audio
+            return False
     ruta.unlink(missing_ok=True)
     return True
 
 
+def _numero(f) -> int:
+    return int(re.search(r"_(\d+)\.", f.name)[1])
+
+
 def _pendientes(ident: str) -> list:
-    return sorted(((int(f.stem.rsplit("_", 1)[1]), f) for f in CARPETA.glob(f"{ident}_*.*") if f.suffix != ".tmp"), key=lambda x: x[0])
+    ilegibles = (leer(ident) or {}).get("ilegibles", [])
+    return sorted((_numero(f), f) for f in CARPETA.glob(f"{ident}_*.*") if f.suffix not in (".tmp", ".parcial") and _numero(f) not in ilegibles)
+
+
+def _rescatar(ident: str):
+    """Lo que el PC alcanzó a volcar del trozo en curso cuando JARVIS se cerró."""
+    textos = (leer(ident) or {}).get("textos", {})
+    for f in CARPETA.glob(f"{ident}_*.parcial"):
+        if f.with_suffix(".wav").exists() or str(_numero(f)) in textos:
+            f.unlink(missing_ok=True)
+        else:
+            os.replace(f, f.with_suffix(".wav"))
+
+
+async def _transcribe_otro() -> bool:
+    """¿Pasa un audio que seguro está bien? Así se sabe si el problema es de un trozo o de la red y el cupo: el error no lo dice."""
+    b = io.BytesIO()
+    with wave.open(b, "wb") as w:
+        w.setparams((1, 2, HZ, 0, "NONE", ""))
+        w.writeframes(bytes(2 * HZ))
+    try:
+        await extras.JARVIS.transcribir(b.getvalue(), "prueba_0.wav", "")
+        return True
+    except Exception:  # noqa: BLE001
+        return False
 
 
 async def ponerse_al_dia(ident: str) -> bool:
-    listos = [await _a_texto(ident, n, ruta) for n, ruta in _pendientes(ident)]
-    return all(listos)
+    """False si queda audio por transcribir. Un trozo que falla 5 veces mientras otros sí pasan se deja aparte, sin borrar su audio."""
+    if not (_grabador and _grabador.ident == ident):
+        _rescatar(ident)
+    malos = [str(n) for n, ruta in _pendientes(ident) if not await _a_texto(ident, n, ruta)]
+    if not malos:
+        return True
+    if not transcripcion(leer(ident) or {"textos": {}}) or not await _transcribe_otro():
+        return False
+    c = leer(ident)
+    if not c:
+        return False
+    fallos = c.get("fallos", {})
+    fallos |= {n: fallos.get(n, 0) + 1 for n in malos}
+    fuera = [int(n) for n in malos if fallos[n] >= 5]
+    _cambiar(ident, fallos=fallos, ilegibles=[*c.get("ilegibles", []), *fuera])
+    return len(fuera) == len(malos)
 
 
 # ---------- de texto a apuntes ----------
 def _objeto(texto: str) -> dict:
     m = re.search(r"\{.*\}", texto or "", re.S)
-    try:
-        d = json.loads(m[0]) if m else {}
-    except ValueError:
-        d = {}
-    return d if isinstance(d, dict) else {}
+    crudo = m[0] if m else "{}"
+    # segundo intento: las fórmulas traen barras sin escapar (\sum, \frac)
+    for intento in (crudo, re.sub(r'\\(?:["\\/n]|u[0-9a-fA-F]{4}|[bfrt](?![a-zA-Z]))|\\', lambda b: b[0] if len(b[0]) > 1 else "\\\\", crudo)):
+        try:
+            d = json.loads(intento)
+            return d if isinstance(d, dict) else {}
+        except ValueError:
+            pass
+    return {}
 
 
 def _fecha(valor) -> str:
@@ -139,63 +208,108 @@ def _validos(d: dict) -> dict:
 
 
 async def resumir(c: dict) -> dict | None:
+    """None si a algún pedazo le falta su resumen y todavía vale la pena insistir. Los que salen se guardan en la clase: no se repiten."""
     texto, cuando = transcripcion(c), datetime.fromtimestamp(c["inicio"])
     pide = RESUMIR + f" La clase fue el {cuando:%Y-%m-%d} (día {['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'][cuando.weekday()]})."
 
+    partes, malas = c.get("partes", {}), c.get("malas", {})
+    clave = lambda material: hashlib.sha1(material.encode()).hexdigest()[:16]  # noqa: E731
+
     async def una(material: str) -> dict:
+        k = clave(material)
+        if k in partes:
+            return partes[k]
         for _ in range(2):
             d = _validos(_objeto(await extras.JARVIS.completar([{"role": "system", "content": pide}, {"role": "user", "content": f"Materia: {c['materia'] or 'no dicha'}\nTranscripción:\n<<<\n{material}\n>>>"}], "inteligente")))
             if d["puntos"] or d["resumen"]:
+                partes[k] = d
+                _cambiar(c["id"], partes=partes)
                 return d
+        malas[k] = malas.get(k, 0) + 1
+        _cambiar(c["id"], malas=malas)
         return {}
-    partes = [texto[i:i + 14000] for i in range(0, len(texto), 14000)]
-    hechas = [d for d in [await una(p) for p in partes] if d]
-    if not hechas:
+    pedazos = [texto[i:i + 14000] for i in range(0, len(texto), 14000)]
+    hechas = [await una(p) for p in pedazos]
+    faltan = [i for i, d in enumerate(hechas) if not d]
+    hechas = [d for d in hechas if d]
+    if not hechas or any(malas[clave(pedazos[i])] < 3 for i in faltan):
         return None
+    falta = {"faltan": [i + 1 for i in faltan], "de": len(pedazos)} if faltan else {}
     if len(hechas) == 1:
-        return hechas[0]
+        return {**hechas[0], **falta}
     junto = await una("\n".join(f"{d['resumen']} {' '.join(d['puntos'])}" for d in hechas)) or hechas[0]
     vistas, tareas = set(), []
     for t in (t for d in hechas for t in d["tareas"]):  # las tareas y los puntos salen de las partes: al juntar se perderían
         if t["texto"].lower() not in vistas:
             vistas.add(t["texto"].lower())
             tareas.append(t)
-    return {**junto, "puntos": [p for d in hechas for p in d["puntos"]][:60], "tareas": tareas[:12]}
+    return {**junto, "puntos": [p for d in hechas for p in d["puntos"]][:60], "tareas": tareas[:12], **falta}
+
+
+def _nota(c: dict) -> str:
+    """Lo que le falta a una clase que se dio por terminada."""
+    a, n = c["apuntes"] or {}, len(c.get("ilegibles", []))
+    return " ".join(x for x in (f"Falta resumir la parte {' y '.join(map(str, a['faltan']))} de {a['de']}: léela en la transcripción." if a.get("faltan") else "",
+                                f"No pude entender {n} parte{'s' if n > 1 else ''} del audio: quedó guardado en el PC." if n else "") if x)
 
 
 def en_markdown(c: dict) -> str:
     a, cuando = c["apuntes"] or {}, datetime.fromtimestamp(c["inicio"])
-    partes = [f"# {a.get('titulo') or 'Clase'}", f"{c['materia'] or 'Clase'}, {cuando:%d/%m/%Y}", a.get("resumen", "")]
+    partes = [f"# {a.get('titulo') or 'Clase'}", f"{c['materia'] or 'Clase'}, {cuando:%d/%m/%Y}", a.get("resumen", ""), _nota(c)]
     partes += ["\n".join(f"- {p}" for p in a.get("puntos", []))]
     if a.get("tareas"):
         partes.append("## Tareas\n" + "\n".join(f"- {t['texto']}" + (f" (para el {t['fecha']})" if t["fecha"] else "") for t in a["tareas"]))
     return "\n\n".join(p for p in [*partes, "## Transcripción", transcripcion(c)] if p)
 
 
+def _turno(ident: str) -> asyncio.Lock:
+    return _terminando.setdefault(ident, asyncio.Lock())
+
+
+async def _decir(ident: str, texto: str, forzar: bool = False):
+    """Cada aviso una sola vez por clase: los reintentos no vuelven a hablar."""
+    c = leer(ident)
+    if c and texto not in c.get("dichos", []):
+        _cambiar(ident, dichos=[*c.get("dichos", []), texto])
+        await extras.JARVIS.avisar(texto, forzar=forzar)
+
+
 async def terminar(ident: str):
     """Lo que falta por transcribir, los apuntes, y quedan en «Mis apuntes» para preguntarles."""
+    async with _turno(ident):
+        await _terminar(ident)
+
+
+async def _terminar(ident: str):
     c = leer(ident)
     if not c:
         return
-    c.update(estado="procesando", fin=c["fin"] or time.time())
-    _guardar(c)
+    n = c.get("intentos", 0)
+    _cambiar(ident, estado="procesando", fin=c["fin"] or c.get("ultimo") or time.time(), intentos=n + 1, proximo=time.time() + min(600 * 2 ** n, 6 * 3600))
     al_dia = await ponerse_al_dia(ident)
     c = leer(ident)
+    if not c or c["estado"] != "procesando":  # la borraron, o el celular siguió mandando audio
+        return
     if not transcripcion(c):
-        c["estado"] = "pendiente" if not al_dia else "vacia"
-        _guardar(c)
-        await extras.JARVIS.avisar("No pude transcribir la clase todavía: guardé el audio y lo reintento." if not al_dia else "Terminé la clase, pero no se oyó a nadie hablar.")
+        _cambiar(ident, estado="vacia" if al_dia else "pendiente")
+        await _decir(ident, "Terminé la clase, pero no se oyó a nadie hablar." if al_dia else "No pude transcribir la clase todavía: guardé el audio y lo reintento.")
         return
     try:
         apuntes = await resumir(c)
     except Exception as e:  # noqa: BLE001
         log.warning("clase %s sin resumen: %s", ident, e)
         apuntes = None
-    c.update(apuntes=apuntes, estado="lista" if apuntes and al_dia else "pendiente")
-    _guardar(c)
-    if c["estado"] == "pendiente":
-        await extras.JARVIS.avisar("Guardé la clase, pero la IA no respondió: hago los apuntes en cuanto pueda.")
+    c = leer(ident)
+    if not c or c["estado"] != "procesando":
         return
+    if not apuntes:
+        _cambiar(ident, estado="pendiente")
+        await _decir(ident, "Guardé la clase, pero la IA todavía no me dio los apuntes: lo reintento solo.")
+        return
+    anotadas = [t for t in (c["apuntes"] or {}).get("tareas", []) if t["agendada"]]  # ya están en el calendario
+    apuntes = {**apuntes, "tareas": anotadas + [t for t in apuntes["tareas"] if t["texto"] not in [x["texto"] for x in anotadas]]}
+    c.update(apuntes=apuntes, estado="lista" if al_dia else "pendiente")
+    _guardar(c)
     try:
         from . import apuntes as mis_apuntes
 
@@ -204,49 +318,79 @@ async def terminar(ident: str):
         await asyncio.to_thread(mis_apuntes.indexar, ruta, c["materia"] or "clases")
     except Exception as e:  # noqa: BLE001 - los apuntes de la clase ya están; solo no se podrá preguntar por ellos
         log.warning("clase %s sin indexar: %s", ident, e)
-    n = len(apuntes["tareas"])
-    await extras.JARVIS.avisar(f"Tus apuntes de {c['materia'] or 'la clase'} están listos" + (f", con {n} tarea{'s' if n > 1 else ''}." if n else "."), forzar=True)
+    if not _existe(ident):  # la borraron mientras se indexaba
+        return await borrar(ident)
+    n, nota = len(apuntes["tareas"]), _nota(c) if al_dia else "Falta una parte del audio: la sigo intentando."
+    await _decir(ident, f"Tus apuntes de {c['materia'] or 'la clase'} están listos" + (f", con {n} tarea{'s' if n > 1 else ''}." if n else ".") + (f" {nota}" if nota else ""), forzar=True)
 
 
 # ---------- micrófono del PC ----------
 class Grabador:
-    def __init__(self, ident: str, reloj: int | None):
+    def __init__(self, ident: str, reloj: int | None, n: int = 0, inicio: float | None = None):
+        self.ident, self.reloj, self.n, self.inicio = ident, reloj, n, inicio or time.time()
+        self.bloques, self.volcados, self.candado, self.disco = [], 0, threading.Lock(), threading.Lock()
+        self.flujo, self.oido, self.probado = None, time.time(), 0.0  # cuándo llegó el último bloque y cuándo se intentó abrir
+
+    def abrir(self):
         import sounddevice as sd
 
-        self.ident, self.reloj, self.n, self.inicio = ident, reloj, 0, time.time()
-        self.bloques, self.candado = [], threading.Lock()
+        if self.probado:  # se cayó: PortAudio solo ve los micrófonos que había al iniciarse
+            self.cerrar()
+            if sd._initialized:
+                sd._terminate()
+            sd._initialize()
+        self.probado = time.time()
         self.flujo = sd.RawInputStream(samplerate=HZ, blocksize=HZ // 4, channels=1, dtype="int16", callback=self._llega)
         self.flujo.start()
 
     def _llega(self, datos, _n, _t, _estado):
         with self.candado:
             self.bloques.append(bytes(datos))
+            self.oido = time.time()
+
+    def _escribir(self, n: int, tipo: str, bloques: list):
+        CARPETA.mkdir(parents=True, exist_ok=True)
+        ruta = CARPETA / f"{self.ident}_{n}.{tipo}"
+        with wave.open(f"{ruta}.tmp", "wb") as w:
+            w.setparams((1, 2, HZ, 0, "NONE", ""))
+            w.writeframes(b"".join(bloques))
+        os.replace(f"{ruta}.tmp", ruta)
+        return ruta
 
     def soltar(self, todo: bool = False):
-        """Guarda en disco lo grabado cuando ya hay un trozo completo, cortando donde haya menos ruido (no a mitad de palabra)."""
+        """Guarda en disco lo grabado cuando ya hay un trozo completo, cortando donde haya menos ruido (no a mitad de palabra).
+        El trozo en curso se vuelca cada 10 s: si se va la luz o JARVIS se reinicia, se pierde solo eso."""
         import numpy as np
 
-        with self.candado:
-            if not self.bloques or (not todo and len(self.bloques) < TROZO * 4):
+        with self.disco:
+            with self.candado:
+                bloques = list(self.bloques)
+            if not bloques:
                 return None
-            corte = len(self.bloques)
+            if not todo and len(bloques) < TROZO * 4:
+                if len(bloques) - self.volcados >= 40:
+                    self._escribir(self.n, "parcial", bloques)
+                    self.volcados = len(bloques)
+                return None
+            corte = len(bloques)
             if not todo:
-                corte -= 1 + int(np.argmin([np.abs(np.frombuffer(b, np.int16).astype(np.int32)).mean() for b in self.bloques[-40:]][::-1]))
+                corte -= 1 + int(np.argmin([np.abs(np.frombuffer(b, np.int16).astype(np.int32)).mean() for b in bloques[-40:]][::-1]))
                 corte = max(1, corte)
-            datos, self.bloques = b"".join(self.bloques[:corte]), self.bloques[corte:]
-        CARPETA.mkdir(parents=True, exist_ok=True)
-        ruta = CARPETA / f"{self.ident}_{self.n}.wav"
-        with wave.open(str(ruta) + ".tmp", "wb") as w:
-            w.setparams((1, 2, HZ, 0, "NONE", ""))
-            w.writeframes(datos)
-        os.replace(str(ruta) + ".tmp", ruta)
-        self.n += 1
-        return ruta
+            if bloques[corte:]:
+                self._escribir(self.n + 1, "parcial", bloques[corte:])
+            ruta = self._escribir(self.n, "wav", bloques[:corte])
+            with self.candado:
+                del self.bloques[:corte]  # solo cuando ya está en disco
+            self.volcados = len(bloques) - corte
+            self.n += 1
+            ruta.with_suffix(".parcial").unlink(missing_ok=True)
+            return ruta
 
     def cerrar(self):
         try:
-            self.flujo.stop()
-            self.flujo.close()
+            if self.flujo:
+                self.flujo.stop()
+                self.flujo.close()
         except Exception as e:  # noqa: BLE001 - desenchufaron el micrófono: lo grabado se conserva
             log.info("al cerrar el micrófono: %s", e)
 
@@ -258,14 +402,18 @@ async def empezar_pc(materia: str = "") -> str:
     from . import tiempos
 
     c = nueva(materia)
-    reloj = tiempos.crear("cronometro", nombre=f"● Grabando {c['materia']}".strip())["id"]
+    reloj = None
     try:
-        _grabador = Grabador(c["id"], reloj)
+        reloj = tiempos.crear("cronometro", nombre=f"● Grabando {c['materia']}".strip())["id"]
+        _guardar({**c, "reloj": reloj})  # al reiniciar, así se sabe cuál cronómetro es el suyo
+        g = Grabador(c["id"], reloj)
+        g.abrir()
+        _grabador = g
     except Exception as e:  # noqa: BLE001
         log.warning("no pude grabar: %s", e)
         (CARPETA / f"{c['id']}.json").unlink(missing_ok=True)
         _quitar_reloj(reloj)
-        return "No pude abrir el micrófono del PC."
+        return str(e) if reloj is None and isinstance(e, ValueError) else "No pude abrir el micrófono del PC."
     return f"Grabando{' la clase de ' + c['materia'] if c['materia'] else ''}. Lo ves en la isla; di «termina la clase» cuando acabe."
 
 
@@ -282,8 +430,10 @@ async def terminar_pc() -> str:
     g, _grabador = _grabador, None
     if not g:
         return "No estoy grabando ninguna clase."
-    g.cerrar()
-    await asyncio.to_thread(g.soltar, True)
+    async with _turno(g.ident):  # nadie saca los apuntes hasta que el último trozo esté en disco
+        _cambiar(g.ident, estado="procesando", fin=time.time(), proximo=time.time() + 600)
+        g.cerrar()
+        await asyncio.to_thread(g.soltar, True)
     _quitar_reloj(g.reloj)
     _de_fondo(terminar(g.ident))
     return "Listo, dejé de grabar. Te aviso cuando estén los apuntes."
@@ -298,32 +448,79 @@ def _de_fondo(coro):
     t.add_done_callback(_tareas.discard)
 
 
+async def _cortada(c: dict):
+    """El PC la estaba grabando cuando JARVIS se cerró: si fue hace poco sigue con el mismo cronómetro; si no, se termina y se dice."""
+    global _grabador
+    from . import tiempos
+
+    ultimo = max((f.stat().st_mtime for f in CARPETA.glob(f"{c['id']}[._]*")), default=c["inicio"])
+    if not _grabador and any(t["id"] == c.get("reloj") for t in tiempos.lista()) and time.time() - ultimo < SIN_AUDIO and time.time() - c["inicio"] < MAXIMO:
+        _rescatar(c["id"])
+        n = 1 + max([*map(int, c["textos"]), *(_numero(f) for f in CARPETA.glob(f"{c['id']}_*.*"))], default=-1)
+        _grabador = Grabador(c["id"], c["reloj"], n, c["inicio"])
+        _grabador.oido -= 10  # tarea() abre el micrófono, e insiste si todavía no está listo
+        return
+    _quitar_reloj(c.get("reloj"))
+    _cambiar(c["id"], estado="pendiente", fin=ultimo, proximo=0)
+    await _decir(c["id"], f"Se cortó la grabación de {c['materia'] or 'la clase'} cuando JARVIS se cerró: saco los apuntes de lo que alcancé a grabar.", forzar=True)
+
+
+async def _revisar():
+    """Las clases que se quedaron grabando sin nadie, y un reintento de la pendiente que más ha esperado."""
+    for c in todas():
+        if c["estado"] != "grabando" or (_grabador and _grabador.ident == c["id"]):
+            continue
+        if c["origen"] == "pc":
+            await _cortada(c)
+        elif time.time() - (c.get("ultimo") or c["inicio"]) > SIN_AUDIO:  # abierta: el celular puede volver con trozos en cola
+            _cambiar(c["id"], estado="pendiente", abierta=True, proximo=0)
+    ahora = time.time()
+    esperan = [c for c in todas() if c["estado"] in ("pendiente", "procesando") and ahora - c["inicio"] < INSISTIR and c.get("proximo", 0) <= ahora]
+    if esperan and not any(t.locked() for t in _terminando.values()):  # una por vez: si no hay cupo, insistir con todas lo empeora
+        _de_fondo(terminar(min(esperan, key=lambda c: c.get("proximo", 0))["id"]))
+
+
+async def _sin_microfono(g: Grabador):
+    global _grabador
+    try:
+        g.abrir()
+    except Exception as e:  # noqa: BLE001
+        log.warning("el micrófono no vuelve: %s", e)
+    if time.time() - g.oido > 60 and _grabador is g:
+        materia = (leer(g.ident) or {}).get("materia")
+        await terminar_pc()
+        await _decir(g.ident, f"Se cortó el micrófono del PC y dejé de grabar {materia or 'la clase'}: saco los apuntes de lo que alcancé a grabar.", forzar=True)
+
+
 async def tarea(j):
     from . import tiempos
 
-    for c in todas():  # quedó a medias por un reinicio
-        if c["estado"] in ("grabando", "procesando") and time.time() - c["inicio"] > 60:
-            _guardar({**c, "estado": "pendiente"})
-    ultimo = 0.0
-    while True:
-        g = _grabador
-        if g:
-            if not any(t["id"] == g.reloj for t in tiempos.lista()) or time.time() - g.inicio > MAXIMO:  # la quitó de la isla, o se quedó olvidada
-                await terminar_pc()
-            elif ruta := await asyncio.to_thread(g.soltar):
-                _de_fondo(_a_texto(g.ident, g.n - 1, ruta))
-        elif time.time() - ultimo > 600:
-            ultimo = time.time()
-            for c in todas():
-                if c["estado"] == "pendiente" and time.time() - c["inicio"] < 7 * 86400:
-                    await terminar(c["id"])
-                    break  # una por vez: si no hay cupo, insistir con todas lo empeora
-        await asyncio.sleep(2)
+    for c in todas():  # se estaban sacando los apuntes cuando JARVIS se cerró
+        if c["estado"] == "procesando" and not _turno(c["id"]).locked():
+            _cambiar(c["id"], estado="pendiente", proximo=0)
+    revisado = 0.0
+    try:
+        while True:
+            if time.time() - revisado > 60:
+                revisado = time.time()
+                await _revisar()
+            if g := _grabador:
+                if not any(t["id"] == g.reloj for t in tiempos.lista()) or time.time() - g.inicio > MAXIMO:  # la quitó de la isla, o se quedó olvidada
+                    await terminar_pc()
+                elif ruta := await asyncio.to_thread(g.soltar):
+                    _de_fondo(_a_texto(g.ident, _numero(ruta), ruta))
+                elif _grabador is g and time.time() - max(g.oido, g.probado) > 5:
+                    await _sin_microfono(g)
+            await asyncio.sleep(2)
+    except asyncio.CancelledError:  # JARVIS se cierra: lo que queda en memoria, a disco
+        if _grabador:
+            _grabador.soltar(True)
+        raise
 
 
 # ---------- herramientas ----------
 @herramienta("clase_grabar", "Graba una clase con el micrófono del PC para sacar apuntes: «graba la clase de física», «termina la clase», «deja de grabar».",
-             {"accion": P("string", "empezar o terminar", enum=["empezar", "terminar"]), "materia": P("string", "Materia, si la dijo")}, ["accion"], solo_pc=True,
+             {"accion": P("string", "empezar o terminar", enum=["empezar", "terminar"]), "materia": P("string", "Materia, si la dijo")}, ["accion"], solo_pc=True, delicada=True,
              palabras=("graba", "la clase", "de grabar"))
 async def clase_grabar(ctx, accion, materia=""):
     return await (terminar_pc() if accion == "terminar" else empezar_pc(materia))
@@ -351,7 +548,7 @@ async def _pagina():
 
 
 def _publica(c: dict, entera: bool = False) -> dict:
-    return {k: c[k] for k in ("id", "materia", "inicio", "fin", "origen", "estado", "apuntes")} | ({"transcripcion": transcripcion(c)} if entera else {})
+    return {k: c[k] for k in ("id", "materia", "inicio", "fin", "origen", "estado", "apuntes")} | {"nota": _nota(c)} | ({"transcripcion": transcripcion(c)} if entera else {})
 
 
 @rutas.get("/api/clases")
@@ -373,13 +570,20 @@ async def _nueva(datos: dict = Body(...)):
 @rutas.post("/api/clases/{ident}/audio/{n}")
 async def _audio(ident: str, n: int, audio: UploadFile = File(...)):
     c = leer(ident)
-    if not c or c["estado"] != "grabando" or c["origen"] != "celular" or not 0 <= n < 2000:
+    if not c or not (c["estado"] == "grabando" or c.get("abierta")) or c["origen"] != "celular" or not 0 <= n < 2000:
         return JSONResponse({"error": "esa clase ya terminó"}, 409)
     datos = await audio.read(MAX_AUDIO + 1)
     if not datos or len(datos) > MAX_AUDIO:
         return JSONResponse({"error": "ese audio no se puede usar"}, 413)
     ruta = CARPETA / f"{ident}_{n}.{'mp4' if 'mp4' in (audio.content_type or '') else 'webm'}"
-    await asyncio.to_thread(ruta.write_bytes, datos)
+    tmp = ruta.with_name(ruta.name + ".tmp")  # entero o nada: puede haber alguien transcribiendo lo que falta de esta clase
+    await asyncio.to_thread(tmp.write_bytes, datos)
+    if not _existe(ident):
+        tmp.unlink(missing_ok=True)
+        return JSONResponse({"error": "esa clase ya no está"}, 409)
+    os.replace(tmp, ruta)
+    c = leer(ident) or c
+    _cambiar(ident, ultimo=time.time(), **({"estado": "grabando", "fin": 0, "intentos": 0, "dichos": []} if c.get("abierta") and c["estado"] != "grabando" else {}))
     _de_fondo(_a_texto(ident, n, ruta))
     return {"ok": True}
 
@@ -392,17 +596,18 @@ async def _accion(ident: str, accion: str, datos: dict = Body(default={})):
     if accion == "terminar":
         if _grabador and _grabador.ident == ident:
             await terminar_pc()
-        elif c["estado"] != "procesando":
+            return {"ok": True}
+        if datos.get("abierta"):  # desde el detalle, no desde el celular que graba: a ese aún le puede quedar audio por subir
+            _cambiar(ident, abierta=c["estado"] == "grabando" or c.get("abierta", False), ilegibles=[], fallos={}, malas={}, intentos=0)
+        else:
+            _cambiar(ident, abierta=False)
+        if c["estado"] != "procesando" or not _turno(ident).locked():
             _de_fondo(terminar(ident))
         return {"ok": True}
     if accion == "borrar":
         if _grabador and _grabador.ident == ident:
             return JSONResponse({"error": "todavía se está grabando"}, 409)
-        from . import apuntes as mis_apuntes
-
-        for f in CARPETA.glob(f"{ident}[._]*"):
-            f.unlink(missing_ok=True)
-        await asyncio.to_thread(lambda: mis_apuntes.sacar([d["id"] for d in mis_apuntes.documentos() if d["nombre"] == f"{ident}.md"]))
+        await borrar(ident)
         return {"ok": True}
     if accion == "tarjetas" and c["apuntes"]:
         from . import tarjetas
@@ -419,9 +624,15 @@ async def _accion(ident: str, accion: str, datos: dict = Body(default={})):
             t = c["apuntes"]["tareas"][int(datos.get("tarea", -1))]
         except (ValueError, IndexError, TypeError):
             return JSONResponse({"error": "esa tarea no está"}, 404)
-        if not t["agendada"]:
-            calendario.agregar(t["texto"] + (f" ({c['materia']})" if c["materia"] else ""), t["fecha"] or date.today().isoformat())
-            t["agendada"] = True
-            _guardar(c)
-        return {"ok": True}
+        if t["agendada"]:
+            return {"ok": True, "texto": "Ya estaba en el calendario."}
+        fecha = t["fecha"] or _fecha(datos.get("fecha"))
+        if not fecha:
+            return JSONResponse({"error": "Elige el día."}, 400)
+        texto = calendario.agregar(t["texto"] + (f" ({c['materia']})" if c["materia"] else ""), fecha)
+        if not texto.startswith("Anotado"):
+            return JSONResponse({"error": texto}, 409)
+        t.update(agendada=True, fecha=fecha)
+        _guardar(c)
+        return {"ok": True, "texto": texto}
     return JSONResponse({"error": "no sé hacer eso"}, 404)

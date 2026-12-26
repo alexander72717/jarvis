@@ -121,7 +121,7 @@ class Lateral:
         _, arriba, _, abajo = area_trabajo()
         self.conv = Conversacion(self.raiz, URL, self.mostrar, self.esconder, abajo - arriba - DEBAJO_ISLA - 16, self.prefs)
         recibir_archivos(self.raiz, self.conv.v, self.conv.soltados)  # y sobre la conversación, si está abierta
-        self.isla.voz = lambda: (None if self.conv.estado == "espera" else self.conv.estado, bool(self.conv.oido and self.conv.oido.siempre))
+        self.isla.voz = lambda: (None if self.conv.estado == "espera" else self.conv.estado, bool(self.conv.oido and self.conv.oido.siempre and self.conv.mic.abierto))
         if self.prefs["oido"]:
             self.conv.atender_nombre(True)
         self.raiz.after(5000, self.cuidar_oido)
@@ -149,6 +149,7 @@ class Lateral:
     def alternar_oido(self):
         si = not self.prefs["oido"]
         if not self.conv.atender_nombre(si):
+            self.conv.atender_nombre(False)  # si no, cuidar_oido abriría el micrófono más tarde con la opción apagada
             self.mostrar()
             self.conv.escribir("No pude: faltan los modelos (scripts\\descargar_oido.ps1) o el micrófono.", "nota")
             si = False

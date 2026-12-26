@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -28,10 +29,23 @@ def puerto() -> str:
 
 
 def avisar(texto: str) -> bool:
+    for _ in range(5):
+        try:
+            return _mandar(texto)
+        except urllib.error.HTTPError as e:
+            if e.code != 429:
+                return False
+            time.sleep(1.1)  # dos programas terminaron a la vez: solo deja pasar uno por segundo
+    return False
+
+
+def _mandar(texto: str) -> bool:
     try:
         pedido = urllib.request.Request(f"http://127.0.0.1:{puerto()}/api/avisar", json.dumps({"texto": texto}).encode(), {"Content-Type": "application/json"})
         with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(pedido, timeout=4) as r:  # sin proxy: es este mismo PC
             return r.status == 200
+    except urllib.error.HTTPError:
+        raise
     except (OSError, ValueError):
         return False
 

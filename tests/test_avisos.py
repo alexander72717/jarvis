@@ -43,6 +43,18 @@ def main():
         assert dichos[0].startswith("Horno: Listo <b>ya</b> aaa") and len(dichos[0]) <= 207, dichos
         assert local.post("/api/avisar", json={"texto": "otro"}).status_code == 429 and len(dichos) == 1
         a._ultimo -= 2
+        import urllib.error
+
+        veces = []
+
+        def ocupado(texto):
+            veces.append(texto)
+            if len(veces) == 1:
+                raise urllib.error.HTTPError("", 429, "", {}, None)
+            return True
+        mandar, guion._mandar = guion._mandar, ocupado
+        assert guion.avisar("falló") and len(veces) == 2, "dos programas a la vez: el segundo aviso espera, no se pierde"
+        guion._mandar = mandar
         assert local.post("/api/avisar", json={"texto": 5}).status_code == 200 and dichos[1] == "5"
     finally:
         extras.JARVIS = None

@@ -118,8 +118,9 @@ def _vigilar_portapapeles(parar: threading.Event):
                 log.debug("portapapeles: %s", e)
 
 
-def seleccion() -> str:
-    """Copia lo seleccionado en el programa activo y devuelve al portapapeles el texto que tenía (una imagen copiada se pierde)."""
+def seleccion() -> str | None:
+    """Copia lo seleccionado en el programa activo y devuelve al portapapeles el texto que tenía (una imagen copiada se pierde).
+    None: se copió algo, pero no se pudo leer como texto."""
     u = ctypes.windll.user32
     fin = time.time() + 1.5
     while time.time() < fin and any(u.GetAsyncKeyState(t) & 0x8000 for t in (VK_SHIFT, VK_LWIN, VK_RWIN)):
@@ -137,10 +138,10 @@ def seleccion() -> str:
             time.sleep(0.02)
             if u.GetClipboardSequenceNumber() != previa:
                 time.sleep(0.05)
-                texto = leer_portapapeles() or ""
+                texto = leer_portapapeles()
                 if guardado is not None:
                     poner_portapapeles(guardado)
-                log.info("selección copiada en el intento %d (%d caracteres)", intento + 1, len(texto))
+                log.info("selección copiada en el intento %d (%d caracteres)", intento + 1, len(texto or ""))
                 return texto
     log.info("no se copió nada: sin selección, o el programa no deja copiar")
     return ""

@@ -72,6 +72,22 @@ bien = dice("rotor", "kv=1000, voltaje=11.1V, peso=200g, longitud=15cm")
 assert "253.3 J" in bien, bien  # con los nombres que se inventa la IA
 assert "1.37 mm" in dice("pista", "corriente=3A, aumento_temp=10C, grosor=1oz/ft2") and "4:1" in dice("engranajes", "z1=12 dientes, z2=48 dientes")
 assert "sin unidad" in dice("rotor", "kv=1000, v=11.1V, masa=0.2, diametro=15cm") and "no conozco el dato «fuerza»" in dice("rotor", "fuerza=3N") and "diametro (Diámetro o largo, mm)" in dice("rotor", "kv=1000")
+# el punto de miles: solo donde tres decimales no tienen sentido
+for clave, datos, trozo in (("bateria", "capacidad=2.200mAh, consumo=150mA", "11.7 h"), ("bateria", "capacidad=2.200Ah, consumo=150mA", "11.7 h"), ("lipo", "celdas=3S, capacidad=1.300 mAh, c=75C", "97.5 A"),
+                            ("rotor", "kv=1.000, v=11.1V, masa=200g, diametro=15cm", "11100 rpm"), ("impresion", "gramos=85g, precio=75.000", "$ 6.375"), ("impresion", "gramos=1kg, precio=1.075.000 pesos", "1.075.000"),
+                            ("fresa", "diametro=3.175mm, tope=10.000rpm", "10000 rpm, avance 762"), ("impresion", "gramos=1kg, precio=0.125", "Filamento $ 0")):
+    assert trozo in dice(clave, datos), (datos, dice(clave, datos))
+assert "11.7 h" in da("bateria", capacidad="2.200", consumo="150") and "$ 6.375" in da("impresion", gramos="85", precio="75.000")
+for clave, datos in (("impresion", "gramos=85g, precio=75 mil"), ("impresion", "gramos=85g, precio=75k"), ("rotor", "kv=1000, v=11.1V, masa=200g, diametro=15cm, reduccion=1:3"),
+                     ("rotor", "kv=1000, v=11.1V, masa=200g, diametro=15cm, reduccion=1 a 3"),
+                     # un nombre que apunta a dos datos, o a otro, no se adivina
+                     ("pista", "i=3A, temperatura_ambiente=25°C"), ("engranajes", "dientes=12, z2=48, rpm_salida=300rpm"), ("engranajes", "dientes=12, dientes_salida=48"), ("divisor", "voltaje_salida=3V, r1=10k, r2=20k"),
+                     ("servo", "peso_brazo=20g, brazo=80mm"), ("impresion", "gramos=85g, precio_energia=900")):
+    assert dice(clave, datos).startswith("No lo calculé"), (datos, dice(clave, datos))
+for datos in ("dientes_salida=48, dientes_motor=12, rpm_motor=300rpm", "dientes_motor=12, dientes_salida=48, rpm=300rpm"):
+    assert "4:1" in dice("engranajes", datos) and "75 rpm" in dice("engranajes", datos), dice("engranajes", datos)
+assert "disipador" in dice("regulador", "voltaje_salida=5V, voltaje_entrada=12V, corriente=300mA, temperatura_ambiente=25°C") and "91 Ω" in dice("led", "fuente=5V, voltaje_led=3.2V, corriente_led=20mA")
+assert "$ 8.400" in dice("impresion", "peso=100g, precio_kilo=75000, tiempo_impresion=10h, consumo=100W, precio_kwh=900")
 for frase in ("qué resistencia le pongo a un led", "cuánto dura una batería de 2000 mah", "convierte 3 pulgadas a mm"):
     assert "taller_calcular" in str(relevantes(frase)), frase
 for frase, si in (("¿qué ancho de pista necesito para 3 amperios?", 1), ("un motor de 1000 kv y una barra de 200 g, ¿cuánta energía tiene?", 1), ("pon música", 0), ("guardé 4 servos en la caja 2", 0),

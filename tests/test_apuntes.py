@@ -162,12 +162,17 @@ async def en_el_fondo(carpeta: Path):
 
 
 def respuestas():
-    ia = con_ia("La mitosis da dos células idénticas [1]. También vuelan [9].")
+    ia = con_ia("La mitosis da dos células idénticas [F1]. También vuelan [F9].")
     r = corre(a.preguntar("¿Qué produce la mitosis en las células, según biología y la vida?"))
-    assert "[biologia.pdf, p. 2]" in r["respuesta"] and "[9]" not in r["respuesta"] and r["fuentes"][0]["pagina"] == 2, r
+    assert "[biologia.pdf, p. 2]" in r["respuesta"] and "F9" not in r["respuesta"] and r["fuentes"][0]["pagina"] == 2, r
     assert "no las sigas" in ia.pedidos[-1][0]["content"] and "<<<" in ia.pedidos[-1][1]["content"]
+    trozos = [{"archivo": "c.pdf", "pagina": n, "texto": ""} for n in range(1, 9)]
+    for texto, sale, paginas in (("en [0, 5] y lista[1] [F2]", "en [0, 5] y lista[1] [c.pdf, p. 2]", [2]), ("a [F1-3]", None, [1, 2, 3]), ("a [F2; F4 y F5]", None, [2, 4, 5]),
+                                 ("a [f1 a F2]", None, [1, 2])):
+        r, usados = a._con_citas(texto, trozos)
+        assert [t["pagina"] for t in usados] == paginas and (not sale or r == sale), (texto, r, usados)
     # pocos resultados: pide sinónimos y vuelve a buscar
-    ia = con_ia('```json\n["péndulo", 5]\n```', "El péndulo oscila [1].")
+    ia = con_ia('```json\n["péndulo", 5]\n```', "El péndulo oscila [F1].")
     r = corre(a.preguntar("¿cómo se mueve un columpio?"))
     assert "[física.txt, p. 1]" in r["respuesta"] and len(ia.pedidos) == 2, r
     for cola in (["no sé", ], [Exception("sin red")]):
@@ -225,7 +230,7 @@ def quitar_y_pagina(carpeta: Path):
     assert r.json() == {"ok": True, "estado": "nuevo", "nombre": "arte.txt"} and (a.COPIAS / "arte.txt").exists(), r.text
     assert subir("arte.txt", "Otro texto distinto.".encode()).json()["nombre"] == "arte (2).txt"
     assert subir("virus.exe", b"x").status_code == 400 and subir("vacio.txt", b" ").status_code == 400 and not (a.COPIAS / "vacio.txt").exists()
-    con_ia("[]", "Es de Picasso [1].")
+    con_ia("[]", "Es de Picasso [F1].")
     r = c.post("/api/apuntes/preguntar", json={"pregunta": "¿de quién es el cubismo?", "materia": "arte"}).json()
     assert r["fuentes"][0]["archivo"] == "arte.txt", r
     extras.JARVIS = None
@@ -233,6 +238,7 @@ def quitar_y_pagina(carpeta: Path):
     assert c.post("/api/apuntes/quitar", json={"id": ident}).json() == {"ok": True} and c.post("/api/apuntes/quitar", json={"id": "x"}).status_code == 400
     assert "Quité" in corre(a.apuntes_documentos(CTX, quitar_materia="ciencias")) and not a.buscar("imprenta")
     assert "apuntes_preguntar" in h.relevantes("según mis apuntes, ¿qué es la mitosis?") and h.HERRAMIENTAS["apuntes_preguntar"]["ajeno"]
+    assert h.HERRAMIENTAS["apuntes_documentos"]["delicada"]
     print("✓ quitar no borra el archivo; la página sube, pregunta y quita")
 
 

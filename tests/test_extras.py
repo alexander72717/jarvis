@@ -69,11 +69,20 @@ async def main():
     assert pedidos == ["olvidar"] and "olvidar" not in hechas, (pedidos, hechas)
     pedidos, hechas = await turno([("", [olvida]), fin], "olvida todo lo del pan")
     assert pedidos == [] and hechas == ["olvidar"], "sin leer nada ajeno, funciona como siempre"
+    pedidos, hechas = await turno([("", [olvida]), fin], "gracias, ¿y cuánto se demora?")
+    assert pedidos == ["olvidar"] and not hechas, "la página sigue a la vista: «en el próximo mensaje…» tampoco vale"
     # seguir un enlace de la página, sí; mandar datos en una dirección inventada, no
     leido = "Más en https://pan.example/otra"
     assert not candado.pide_permiso("leer_web", {"url": "https://pan.example/otra"}, "", leido)
     assert not candado.pide_permiso("abrir", {"que": "Spotify"}, "", leido)
     assert candado.pide_permiso("leer_web", {"url": "https://malo.example/?d=todo-lo-que-se"}, "", leido)
+    for url in ("https://pan.example/otra#nombre=x", "https://malo.example/calle10-tel300", "https://calle10-tel300.malo.example/"):
+        assert candado.pide_permiso("abrir", {"objetivo": url}, "", leido), url
+    assert not candado.pide_permiso("abrir", {"objetivo": "https://www.youtube.com/"}, "", leido)
+    for ruta in ("C:\\Descargas\\factura.exe", "\\\\203.0.113.7\\x\\informe", "%TEMP%", "~", "factura.exe"):
+        assert candado.pide_permiso("abrir", {"objetivo": ruta}, "abre lo que dice ahí", leido) and not candado.pide_permiso("abrir", {"objetivo": ruta}, f"abre {ruta}", leido), ruta
+    for nombre in ("clase_grabar", "apuntes_documentos", "tiempo_ajustar", "inventario_cambiar", "placa_vigilar"):
+        assert herramientas.HERRAMIENTAS[nombre]["delicada"], nombre
     print("✓ lo ajeno no puede borrar ni sacar datos sin permiso")
 
     @herramientas.herramienta("prueba_extra", "x", palabras=("Zanahoria",))

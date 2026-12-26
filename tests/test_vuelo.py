@@ -81,6 +81,52 @@ for malo in ("", "a,b\n1,2\n", "t_ms,x\n1,2\n", "t_ms,x\n" + "5,1\n" * 50):
         raise SystemExit(f"debía fallar: {malo[:20]!r}")
     except ValueError:
         pass
+
+
+def subida(cab="t_ms", reloj=lambda k: k * 10, malas=(), quitar=(0, 0), repite=1):
+    """30 s a 100 Hz: sube 120 m entre los 4 y los 24 s, con el apogeo a los 14 s. `malas`: filas con el barómetro en 300 hPa."""
+    filas = [f"{cab},p_hPa"]
+    for k in range(3000):
+        h = max(0, 120 - 1.2 * (k // repite * repite / 100 - 14) ** 2)
+        if not quitar[0] <= k / 100 < quitar[1]:
+            filas.append(f"{reloj(k)},{300 if k in malas else 1013.25 * (1 - h / 44330) ** (1 / .190294957):.4f}")
+    return "\n".join(filas) + "\n"
+
+
+def informe(texto):
+    r = v.revisar(texto)
+    return " ".join(r["resumen"] + r["problemas"])
+
+
+assert "120 m a los 14.0 s" in informe(subida()) and "No le encontré" in informe(subida())
+for malas, repite in (((2800,), 1), ((2999,), 1), (range(2800, 2808), 8)):  # la placa repite la misma lectura en varias filas
+    dice = informe(subida(malas=malas, repite=repite))
+    assert "120 m a los" in dice and "1 lectura que no cuadra" in dice and "No le encontré" not in dice, dice
+for malo in (0, 99999999):  # una fila con el tiempo dañado, hacia atrás o hacia adelante
+    dice = informe(subida(reloj=lambda k: malo if k == 1400 else k * 10))
+    assert "120 m a los 14.0 s" in dice and "1 fila con el tiempo dañado" in dice and "reinició" not in dice and "hueco" not in dice, dice
+dice = informe(subida(reloj=lambda k: k * 10 if k < 1300 else (k - 1300) * 10))  # se reinicia en el aire: la base sigue siendo el suelo
+assert "120 m a los 970 ms del tramo que revisé" in dice and "reinició cerca de la altura máxima" in dice, dice
+dice = informe(subida(reloj=lambda k: k * 10 if k < 2500 else (k - 2500) * 10))
+assert "120 m a los 14.0 s" in dice and "reinició cerca" not in dice, dice
+dice = informe("t_ms,p_hPa\n" + "\n".join(f"{k * 10 if k < 500 else (k - 500) * 10},1013.2{k % 3}" for k in range(1500)))
+assert "No subió" not in dice and "del resto no puedo decirlo" in dice, dice
+dice = informe("t_ms,p_hPa\n" + "\n".join(f"{k * 10 if k < 100 else (k - 100) * 10},{'' if k < 100 else 1013.2}" for k in range(1500)))
+assert "No sé desde qué presión" in dice and "10 m" not in dice, dice
+dice = informe(subida("t_us", lambda k: (4284967296 + k * 10000) % 2 ** 32))  # micros() da la vuelta a los 10 s
+assert "120 m a los 14.0 s" in dice and "No le encontré" in dice, dice
+for cola in ("\0" * 200000, '"' + "\0" * 10):
+    dice = informe(subida() + cola)
+    assert "120 m a los 14.0 s" in dice and "1 fila dañada" in dice, dice
+dice = informe(subida().replace("\n5000,", '\n"5000,'))
+assert "3000 filas" in dice and "120 m a los 14.0 s" in dice, dice
+for cab, reloj, bien in (("time", lambda k: k * 10, "la tomé como milisegundos"), ("t", lambda k: k / 100, "la tomé como segundos.")):
+    dice = informe(subida(cab, reloj))
+    assert "120 m a los 14.0 s" in dice and bien in dice and "No le encontré" in dice, dice
+for reloj in (lambda k: k, lambda k: k * 1000, lambda k: k * 10 + .5 * (k % 2)):  # ¿segundos, ms o µs?
+    assert "no es claro cuál es" in informe(subida("tiempo", reloj)) and "No le encontré" not in informe(subida("tiempo", reloj))
+dice = informe(subida(quitar=(12.5, 16.2)))  # lo más alto que quedó es la primera muestra después del hueco, o la última de antes
+assert "el apogeo real pudo ser mayor" in dice and "el apogeo real pudo ser mayor" in informe(subida(quitar=(11, 14.8))) and "pudo ser mayor" not in informe(subida(quitar=(20, 22))), dice
 print("✓ encuentra huecos, pérdidas, reinicios y sensores mudos o pegados, y no se inventa nada")
 
 (TMP / "vuelo001.csv").write_text(registro(), encoding="utf-8")

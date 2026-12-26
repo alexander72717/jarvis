@@ -32,7 +32,7 @@ FALLOS = [(c, re.compile(p, re.I), q, r) for c, p, q, r in (
     ("alineacion", r"LoadStoreAlignment|LoadStoreError", "leyó memoria mal alineada", "Suele ser un puntero convertido a otro tipo: usa memcpy."),
     ("cache", r"Cache disabled but cached memory region accessed", "una interrupción usó código que estaba en la flash", "Pon IRAM_ATTR a la función de la interrupción y no uses Serial ni memoria dinámica dentro."),
     ("pila", r"Stack canary|stack overflow|Stack smashing", "una tarea se quedó sin pila", "Sube el tamaño de pila de esa tarea en xTaskCreate, o saca los arreglos grandes de la función."),
-    ("memoria", r"CORRUPT HEAP|heap_caps_|assert failed: (?:multi_heap|tlsf|block_)", "la memoria dinámica está dañada", "Alguien escribió más allá de su arreglo, o liberó dos veces lo mismo."),
+    ("memoria", r"CORRUPT HEAP|assert failed: (?:multi_heap|tlsf|block_)", "la memoria dinámica está dañada", "Alguien escribió más allá de su arreglo, o liberó dos veces lo mismo."),
     ("sin_memoria", r"out of memory|malloc failed|failed to alloc|not enough memory|std::bad_alloc", "se quedó sin memoria", "Baja el tamaño de los búferes o usa PSRAM si la placa tiene."),
     ("vigilante_int", r"Interrupt w(?:atch)?d(?:og|t)", "una interrupción tardó demasiado", "Haz lo mínimo en la interrupción: cambia una variable y sal."),
     ("vigilante", r"task_wdt|Task watchdog|(?:TG\d+|RTC|SW_CPU)?W?DT(?:_SYS)?_(?:CPU_)?RESET|TG\dWDT", "el programa se quedó pegado y el vigilante lo reinició", "Busca un bucle que no termina o una espera larga; dentro de los bucles pon delay(1)."),
@@ -42,9 +42,12 @@ FALLOS = [(c, re.compile(p, re.I), q, r) for c, p, q, r in (
     ("descarga", r"waiting for download|DOWNLOAD\(USB/UART|boot:.*DOWNLOAD", "arrancó en modo de carga y no corre el programa", "Suelta BOOT (GPIO0) y presiona RESET. Si pasa siempre, algo conectado a GPIO0 lo está bajando."),
     ("i2c", r"i2c.*(?:error|timeout|nack|fail)|\bWire\b.*(?:error|fail)|requestFrom\(\).*returned", "el bus I2C no responde", "Revisa SDA, SCL y la tierra, que haya resistencias a 3,3 V y que la dirección sea la correcta."),
     ("sd", r"sdCommand|f_mount failed|(?:SD|tarjeta|card)\b.*(?:fail|error|fall|no se pudo)|no SD card", "la tarjeta SD no responde", "Mira el cable CS, que esté en FAT32 y que reciba buen voltaje; prueba con otra tarjeta."),
-    ("wifi", r"wifi.*(?:NO_AP_FOUND|AUTH_FAIL|AUTH_EXPIRE|4WAY_HANDSHAKE_TIMEOUT|Reason: ?(?:2|15|201|202))", "no pudo entrar al WiFi", "Revisa nombre y clave, y que la red sea de 2,4 GHz."),
+    ("wifi", r"wifi.*(?:NO_AP_FOUND|AUTH_FAIL|AUTH_EXPIRE|4WAY_HANDSHAKE_TIMEOUT|Reason: ?(?:2|15|201|202)\b)", "no pudo entrar al WiFi", "Revisa nombre y clave, y que la red sea de 2,4 GHz."),
     ("sensor", r"(?:mpu|bmp|bme|imu|sensor|gyro|baro)\w*\W.*(?:not found|no encontrad|not detected|no detectad|failed|could not find|no responde)", "un sensor no contesta", "Revisa su alimentación, sus cables y su dirección."),
 )]
+# un contador en cero («SD fail=0», «0 errores», «errores de lectura: 0») es que todo va bien; solo se quita donde el patrón es así de general
+CUENTAN = ("i2c", "sd", "sensor")
+EN_CERO = re.compile(r"\b\w*(?:fall|fail|err|timeout|nack)\w*\s*[:=]?\s*0+\b(?!\.\d)|\b(?:fall[oa]s|errores|errors|failures|fails)(?:\s+\w+){1,2}\s*[:=]\s*0+\b(?!\.\d)|\b(?:0|no|sin|cero)\s+(?:fall|fail|err)\w*", re.I)
 ARRANQUE = re.compile(r"^(?:ets \w+ +\d+ \d{4}|ESP-ROM:|rst:0x)")
 VOLCADO = re.compile(r"^(?:Backtrace:|MEPC\s*:|Core\s+\d register dump|PC\s+:)")
 NUMERO = r"[-+]?\d+(?:\.\d+)?(?:e[-+]?\d+)?"
@@ -121,6 +124,7 @@ class Placa:
         self.lineas, self.fallos, self.arranques = deque(maxlen=4000), deque(maxlen=60), deque(maxlen=6)
         self.series: dict[str, deque] = {}
         self.n, self.choque, self.avisados = 0, None, {}
+        self.traducidos, self.uno = {}, threading.Lock()
 
     def linea(self, texto: str, ahora: float | None = None):
         ahora = ahora or time.time()
@@ -139,8 +143,9 @@ class Placa:
             self._volcado(texto)
             if VOLCADO.match(texto) or re.match(r"^(?:[A-Z]+\d*\s*:|0x[0-9a-f]+:|\|<-)", texto):
                 return
+        sin_ceros = EN_CERO.sub("", texto)
         for clave, patron, que, revisar in FALLOS:
-            if patron.search(texto):
+            if patron.search(sin_ceros if clave in CUENTAN else texto):
                 f = self.falla(clave, que, revisar, texto, ahora)
                 if re.search(r"Guru Meditation|abort\(\)|assert failed|Stack canary|CORRUPT HEAP", texto):
                     self.cerrar_choque()
@@ -176,10 +181,18 @@ class Placa:
         c, self.choque = self.choque, None
         if not c or not c["dirs"]:
             return
-        donde = traducir(c["dirs"], c["huella"])
-        c["fallo"]["donde"] = donde[:8]
+        # aparte: buscar el programa y traducir puede tardar, y mientras tanto el puerto no se leería ni se soltaría
+        threading.Thread(target=self._ubicar, args=(c["fallo"], c["dirs"], c["huella"]), daemon=True).start()
+
+    def _ubicar(self, fallo: dict, dirs: list[str], huella: str):
+        with self.uno:  # si se reinicia una y otra vez por lo mismo, se busca una sola vez
+            clave = (huella, *dirs)
+            if clave not in self.traducidos:
+                self.traducidos[clave] = traducir(dirs, huella)
+            donde = self.traducidos[clave]
         if not donde:
-            c["fallo"]["sin_donde"] = "No sé la línea: en este PC no está compilado el mismo programa que tiene la placa." if c["huella"] else "No sé la línea: la placa no dijo qué programa tiene."
+            fallo["sin_donde"] = "No sé la línea: en este PC no está compilado el mismo programa que tiene la placa." if huella else "No sé la línea: la placa no dijo qué programa tiene."
+        fallo["donde"] = donde[:8]
 
     def _numeros(self, texto: str):
         pares = re.findall(rf"([A-Za-z_]\w{{0,23}})\s*[:=]\s*({NUMERO})(?![\w.:])", texto)
@@ -294,6 +307,8 @@ async def soltar() -> str:
     if not m:
         return "No tenía ningún puerto abierto."
     await asyncio.to_thread(m.soltar)
+    if m.hilo.is_alive():
+        return f"Estoy cerrando {m.puerto}, pero todavía no queda libre: espera unos segundos antes de cargarle el programa."
     return f"Solté {m.puerto}: ya puedes cargarle el programa."
 
 
@@ -316,7 +331,7 @@ PALABRAS = ("serial", "puerto", "placa", "esp32", "esp 32", "arduino", "microcon
 
 
 @herramienta("placa_vigilar", "Abre el puerto serial de una placa (ESP32, Arduino) para ver qué dice y avisar si falla: «vigila la placa», «mira el puerto serial». Solo si lo pide: puede reiniciarla.",
-             {"puerto": P("string", "COM8…; vacío si solo hay una"), "baudios": P("integer", "115200 si no dice")}, solo_pc=True, palabras=PALABRAS)
+             {"puerto": P("string", "COM8…; vacío si solo hay una"), "baudios": P("integer", "115200 si no dice")}, solo_pc=True, delicada=True, palabras=PALABRAS)
 async def placa_vigilar(ctx, puerto="", baudios=115200):
     try:
         dicho = await vigilar(puerto or "", int(baudios or 115200))

@@ -84,7 +84,7 @@ $("#foto").onchange = async () => {
 };
 async function comparar(guardar) {
   const d = await pedir("/api/inventario/falta", { necesita: $("#proyecto textarea").value, guardar }); if (!d) return;
-  $("#compara").replaceChildren(...(d.tiene.length ? [crea("p", "", "Tienes: " + d.tiene.join("; "))] : []), crea("p", "", d.falta.length ? "Falta: " + d.falta.join(", ") : d.tiene.length ? "No te falta nada." : "Escribe lo que necesitas, separado por comas."));
+  $("#compara").replaceChildren(...(d.tiene.length ? [crea("p", "", "Tienes: " + d.tiene.join("; "))] : []), crea("p", "", d.falta.length ? "Falta: " + d.falta.join(", ") : d.tiene.length ? "No te falta nada." : "Escribe lo que necesitas, separado por comas."), ...(d.parecido.length ? [crea("p", "tenue", "Se parece, pero no lo conté: " + d.parecido.join(", "))] : []));
   $("#comprar").hidden = !d.falta.length; $("#comprar").textContent = guardar ? "Anotado en «Compras del taller»" : "Anotar lo que falta"; $("#comprar").disabled = guardar;
 }
 $("#proyecto").onsubmit = (e) => { e.preventDefault(); comparar(false); };

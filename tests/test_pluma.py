@@ -47,6 +47,18 @@ def main():
     assert "\n" not in corre(pluma.pulir(dicho, ia("Nos vemos mañana\na las cuatro en el laboratorio.")))
     print("✓ el dictado se corrige sin inventar, y sin IA queda como lo dijiste")
 
+    from jarvis import control_remoto
+
+    escrito, copiado, frente = [], [], [7]
+    control_remoto.escribir, escritorio.poner_portapapeles, pluma._ventana = escrito.append, copiado.append, lambda: frente[0]
+    assert corre(pluma.dictar(dicho, bien)) == "" and escrito == ["Nos vemos mañana a las cuatro en el laboratorio."]
+
+    async def lenta(*_):
+        frente[0] = 8  # mientras la IA pule, cambia de programa
+        return "Nos vemos mañana a las cuatro en el laboratorio."
+    assert "copiado" in corre(pluma.dictar(dicho, lenta)) and len(escrito) == 1 and copiado == escrito, "no escribe en otra ventana"
+    print("✓ el dictado solo cae donde estaba el cursor")
+
     pegado, copiado = [], []
     pluma.pegar, escritorio.poner_portapapeles = pegado.append, copiado.append
     pluma._ventana = lambda: 7
@@ -56,6 +68,9 @@ def main():
     assert corre(pluma.cambiar("hazlo formal", formal)) == "" and pegado == ["Buenas tardes, profesor: le envío la tarea.\n"]
     assert "hazlo formal" in formal.pidio[1]["content"] and "hola profe" in formal.pidio[1]["content"]
     assert "Win+Shift+E" in corre(pluma.cambiar("hazlo formal", formal)), "lo ya usado no se vuelve a pegar"
+    for texto, orden in ((None, "hazlo más corto"), ("", "hazlo más corto"), ("", "traduce este párrafo")):
+        poner(texto)
+        assert "No pude copiar" in corre(pluma.cambiar(orden, formal)) and len(pegado) == 1, "no inventa un texto encima del tuyo"
     poner("texto", ventana=99)
     assert "copiado" in corre(pluma.cambiar("x", ia("nuevo"))) and copiado == ["nuevo"] and len(pegado) == 1, "si cambiaste de ventana no escribe ahí"
     poner("texto")

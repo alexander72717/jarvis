@@ -82,7 +82,7 @@ async def grabacion():
     cola += ["cualquier cosa", guion(9)]
     fallan.add(4)
     assert "te aviso" in await p.podcast_crear(CTX, "Volcanes", minutos="4 minutos")
-    assert p.todos()[0]["estado"] == "haciendo" and "Todavía" in await p.podcast_crear(CTX, "Otro")
+    assert p.todos()[0]["estado"] == "haciendo" and "otra vez" in await p.podcast_crear(CTX, "Otro"), "no promete lo que no va a hacer"
     await esperar()
     d = p.todos()[0]
     assert d["estado"] == "listo" and "está listo" in avisos[-1] and len(pedidos) == 2 and "600 palabras" in pedidos[0][0]["content"], d

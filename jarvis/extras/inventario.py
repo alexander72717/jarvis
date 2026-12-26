@@ -52,10 +52,14 @@ def num(n: float) -> str:
     return f"{n:g}"
 
 
+def _palabras(texto: str) -> list[str]:
+    """Sin plural, con los números aparte: «Servos MG996R» y «servo mg996r» son lo mismo, «M3x10» y «M3x12» no."""
+    return [p if any(c.isdigit() for c in p) else re.sub(r"(?<=\w\w)e?s?$", "", p) for p in re.findall(r"[a-z0-9]+(?:\.[0-9]+)?", normal(texto).replace(",", "."))  # cable y cables: «cabl»
+            if p not in ("de", "del", "la", "el", "los", "las", "un", "una", "para", "con", "y", "mis", "mi")]
+
+
 def _claves(texto: str) -> set[str]:
-    """Palabras sin plural, con los números aparte: «Servos MG996R» y «servo mg996r» son lo mismo, «M3x10» y «M3x12» no."""
-    return {p if any(c.isdigit() for c in p) else re.sub(r"(?<=[aeiou])s$|(?<=[^aeious])es$", "", p) for p in re.findall(r"[a-z0-9]+(?:\.[0-9]+)?", normal(texto))
-            if p not in ("de", "del", "la", "el", "los", "las", "un", "una", "para", "con", "y", "mis", "mi")}
+    return set(_palabras(texto))
 
 
 def todas() -> list[dict]:
@@ -132,14 +136,18 @@ def quitar(ident: int) -> bool:
         return db.execute("DELETE FROM piezas WHERE id=?", (ident,)).rowcount > 0
 
 
+# la coma de «4,7k», «2,2 uF» o «1,5 metros» es decimal; la de «M3x10,2 tuercas» separa
+DECIMAL = re.compile(r"(?<![\w.,])(\d+),(?=\d+(?:\s*(?:[pnuµμmk]?(?:ohm(?:io)?s?|Ω|f|h|v|a|w|hz|ah|wh|m|g)|k|cm|in|metros?|pulgadas?|voltios?|amperios?)\b|\s*(?:[,;\n]|$)))", re.I)
+
+
 def leer_lista(texto) -> list[tuple[float, str]]:
     """«3 servos MG996R, 1 ESP32, tornillos M3x10 x20» -> [(3, «servos MG996R»), …]"""
-    partes = texto if isinstance(texto, list) else re.split(r"[,;\n]+| y (?=\d)", str(texto or ""))
+    partes = texto if isinstance(texto, list) else re.split(r"[,;\n]+| y (?=\d)", DECIMAL.sub("\\1\0", str(texto or "")))
     salen = []
     for p in partes:
         if isinstance(p, dict):
             p = f"{p.get('cantidad') or 1} {p.get('nombre') or ''}"
-        p = _corto(re.sub(r"^[\s\-•*]+", "", str(p)))
+        p = _corto(re.sub(r"^[\s\-•*]+", "", str(p).replace("\0", ",")))
         m = re.match(r"^(\d+(?:[.,]\d+)?)\s*(?:x|unidades de|metros de)?\s+(?!(?:mm|ohm|k|kg|v|a|uf|nf|pf)\b)(.+)$", p, re.I) or None
         fin = re.match(r"^(.+?)\s+[x×]\s*(\d+)$", p, re.I)
         n, nombre = (_cantidad(m[1]), m[2]) if m else (_cantidad(fin[2]), fin[1]) if fin else (1.0, p)
@@ -148,12 +156,18 @@ def leer_lista(texto) -> list[tuple[float, str]]:
     return salen[:80]
 
 
-def comparar(necesita) -> tuple[list[str], list[tuple[float, str]]]:
-    """(lo que hay, lo que falta con su cantidad). Una misma pieza no se cuenta dos veces."""
-    hay, tiene, falta = [dict(p) for p in todas()], [], []
+def comparar(necesita) -> tuple[list[str], list[tuple[float, str]], list[str]]:
+    """(lo que hay, lo que falta con su cantidad, lo parecido que no se contó). Una misma pieza no se cuenta dos veces."""
+    hay, tiene, falta, parecido = [dict(p) for p in todas()], [], [], []
     for n, nombre in leer_lista(necesita):
-        queda, usados = n, []
-        for p in buscar(nombre, hay):
+        queda, usados, otros, claves = n, [], [], _claves(nombre)
+        for p in sorted(hay, key=lambda p: (_claves(p["nombre"]) != claves, len(p["nombre"]))):
+            suyas = _palabras(p["nombre"])
+            if not p["cantidad"] or not _estan(claves, set(suyas)):  # ni el lugar ni la nota: unos tornillos en la «caja de servos» no son servos
+                continue
+            if _claves(p["nombre"]) != claves and _estan(claves, set(suyas[1:])):  # lo que es va primero: «cable USB para ESP32» es un cable
+                otros.append(p["nombre"])
+                continue
             toma = min(queda, p["cantidad"])
             if toma > 0:
                 p["cantidad"] -= toma
@@ -163,7 +177,8 @@ def comparar(necesita) -> tuple[list[str], list[tuple[float, str]]]:
             tiene.append(" + ".join(usados))
         if queda > 0:
             falta.append((queda, nombre))
-    return tiene, falta
+            parecido += [x for x in otros if x not in parecido]
+    return tiene, falta, parecido
 
 
 # ---------- foto del cajón ----------
@@ -215,7 +230,7 @@ async def inventario_buscar(ctx, buscar="", mostrar=False):  # noqa: A002
 
 @herramienta("inventario_cambiar", "Cambia el inventario de componentes: llegó o compró algo (agregar), gastó o usó (gastar), lo contó (dejar_en) o lo cambió de sitio (mover).",
              {"accion": P("string", "Qué pasó", enum=["agregar", "gastar", "dejar_en", "mover"]), "nombre": P("string", "Qué cosa, con su referencia si la dijo"),
-              "cantidad": P("number", "Cuántos"), "lugar": P("string", "Dónde quedó: «caja 2», «cajón de arriba»")}, ["accion", "nombre"], palabras=PALABRAS)
+              "cantidad": P("number", "Cuántos"), "lugar": P("string", "Dónde quedó: «caja 2», «cajón de arriba»")}, ["accion", "nombre"], delicada=True, palabras=PALABRAS)
 async def inventario_cambiar(ctx, accion, nombre, cantidad=None, lugar=""):
     def hacer():
         if accion == "agregar":
@@ -247,10 +262,12 @@ async def inventario_cambiar(ctx, accion, nombre, cantidad=None, lugar=""):
              {"necesita": P("string", "Separado por comas: «3 servos MG996R, 1 ESP32, 20 tornillos M3x10»"), "guardar_compras": P("boolean", "true si pide anotar lo que falta para comprar")},
              ["necesita"], palabras=PALABRAS)
 async def inventario_falta(ctx, necesita, guardar_compras=False):
-    tiene, falta = await asyncio.to_thread(comparar, necesita)
+    tiene, falta, parecido = await asyncio.to_thread(comparar, necesita)
     if not tiene and not falta:
         return "Dime qué componentes pide el proyecto."
     texto = (f"Ya tiene: {'; '.join(tiene)}. " if tiene else "No tiene nada de eso anotado. ") + ("Le falta: " + ", ".join(f"{num(n)} {x}" for n, x in falta) + "." if falta else "No le falta nada.")
+    if parecido:
+        texto += f" Se parece, pero no lo conté: {', '.join(parecido)}."
     if falta and str(guardar_compras).lower() == "true":
         g, _ = guardados.crear_lista("Compras del taller", [f"{num(n)} {x}" for n, x in falta])
         await guardados.mostrar(ctx, g)
@@ -312,10 +329,10 @@ async def api_foto(foto: UploadFile = File(...)):
 
 @rutas.post("/api/inventario/falta")
 async def api_falta(datos: dict):
-    tiene, falta = await asyncio.to_thread(comparar, str(datos.get("necesita") or "")[:4000])
+    tiene, falta, parecido = await asyncio.to_thread(comparar, str(datos.get("necesita") or "")[:4000])
     if datos.get("guardar") and falta:
         guardados.crear_lista("Compras del taller", [f"{num(n)} {x}" for n, x in falta])
-    return {"tiene": tiene, "falta": [f"{num(n)} {x}" for n, x in falta]}
+    return {"tiene": tiene, "falta": [f"{num(n)} {x}" for n, x in falta], "parecido": parecido}
 
 
 @rutas.post("/api/inventario/{ident}")

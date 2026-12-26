@@ -99,8 +99,8 @@ async function una() {
   imprimir.onclick = () => print();
   rehacer.onclick = async () => {
     rehacer.disabled = true; avisar("Reuniendo la evidencia y redactando… puede tardar un minuto.");
-    const r = await pedir("", { proyecto: b.proyecto, periodo: b.periodo });
-    if (r) { avisar(""); if (r.id === id) una(); else location.href = `/bitacora/${r.id}${SUFIJO}`; } else rehacer.disabled = false;
+    const r = await pedir("", { id });
+    if (r) { avisar(""); una(); } else rehacer.disabled = false;
   };
   $("#acciones").append(enlace("Bajar en Word", `/bitacora/${encodeURIComponent(b.id)}/word`, "boton si"), imprimir, rehacer);
   document.title = "Bitácora " + b.proyecto;
