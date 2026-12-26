@@ -36,7 +36,7 @@ hardware ni mueve archivos sin que se pida; los puertos seriales no se abren sol
 - [ ] 15. Inventario de componentes: qué tengo, dónde, qué me falta
 
 ## Día a día
-- [ ] 16. En qué se va el tiempo del PC y los juegos de Steam
+- [x] 16. En qué se va el tiempo del PC y los juegos de Steam
 - [ ] 17. Ordenar descargas y escaneos con nombre de verdad, con deshacer
 - [ ] 18. Bitácora de un proyecto para la feria, con evidencia
 - [ ] 19. Buscar en todo lo que hemos hablado

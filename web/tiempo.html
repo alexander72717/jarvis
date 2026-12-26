@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#131313">
+<title>JARVIS · En qué se va el tiempo</title>
+<link rel="icon" href="/static/jarvis.png">
+<link rel="stylesheet" href="/static/pagina.css">
+<style>
+:root { --proyectos: #338ced; --juegos: #e76624; --navegar: #00a888; --chat: #d28e05; --musica: #e24d8b; --otro: #7a7a7a; }
+.total { margin: 0 4px 10px; font-size: 26px; font-weight: 600; }
+.leyenda { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 0 4px 12px; color: var(--tenue); font-size: 13px; }
+.marca { display: inline-block; flex: none; width: 10px; height: 10px; margin-right: 6px; border-radius: 3px; }
+.hora { display: grid; grid-template-columns: 44px 1fr 74px; align-items: center; gap: 8px; min-height: 26px; font-size: 13px; }
+.hora > :first-child, .hora > :last-child { color: var(--tenue); font-variant-numeric: tabular-nums; }
+.hora > :last-child { text-align: right; }
+.apilada { display: flex; gap: 2px; height: 14px; }
+.apilada i { display: block; min-width: 2px; border-radius: 3px; }
+.dato { margin-bottom: 14px; }
+.dato .fila { justify-content: space-between; margin-bottom: 5px; }
+.dato .barra { height: 10px; }
+.dato .barra.antes { height: 4px; margin-top: 3px; }
+.dato .barra.antes i { background: #6b6b6b; }
+.programa { display: grid; grid-template-columns: 1fr auto 200px; align-items: center; gap: 8px; margin-bottom: 6px; }
+.programa select { padding: 9px 10px; }
+.tarjeta :is(select, input, button:not(.si)) { background: var(--alta); }
+.programa > :first-child { overflow-wrap: anywhere; }
+#aviso { color: var(--acento); }
+#pausado { background: #3a3326; }
+.llevas { display: block; }
+form .fila { align-items: flex-end; }
+form .fila > * { flex: 1 1 120px; }
+label { display: block; margin: 0 4px 4px; color: var(--tenue); font-size: 13px; }
+@media (max-width: 460px) { .programa { grid-template-columns: 1fr auto; } .programa select { grid-column: 1 / -1; } }
+</style>
+</head>
+<body><main>
+<div class="fila"><h1 class="crece">En qué se va el tiempo</h1><button id="pausa" type="button">Pausar</button></div>
+<p class="tenue">Solo se anota el nombre del programa y la hora, en este PC. Nunca los títulos de las ventanas.</p>
+<p id="aviso" role="status" hidden></p>
+<div class="tarjeta" id="pausado" hidden>En pausa: ahora mismo no se anota nada.</div>
+<p class="vacio" id="cargando">Cargando…</p>
+<div id="todo" hidden>
+  <h2>Hoy, por horas</h2><section class="tarjeta" id="hoy"></section>
+  <h2>Esta semana, por categoría</h2><section class="tarjeta" id="semana"></section>
+  <h2>Programas más usados esta semana</h2><section class="tarjeta" id="programas"></section>
+  <h2>Metas al día</h2><section class="tarjeta"><div id="metas"></div>
+    <form id="meta"><div class="fila">
+      <div><label for="m-tipo">Meta</label><select id="m-tipo"><option value="max">Máximo</option><option value="min">Mínimo</option></select></div>
+      <div><label for="m-horas">Horas al día</label><input id="m-horas" type="number" min="0.25" max="24" step="0.25" value="2" required></div>
+      <div><label for="m-cat">De</label><select id="m-cat"></select></div>
+      <button class="si">Poner meta</button></div></form></section>
+  <h2>Borrar</h2><section class="tarjeta fila" id="borrar"></section>
+</div></main>
+<script>
+"use strict";
+const $ = (s) => document.querySelector(s);
+let datos = null, borrando = false;
+
+function crear(etiqueta, clase, texto) {
+  const e = document.createElement(etiqueta);
+  if (clase) e.className = clase;
+  if (texto !== undefined) e.textContent = texto;
+  return e;
+}
+function boton(texto, accion, clase = "") { const b = crear("button", clase, texto); b.type = "button"; b.onclick = accion; return b; }
+function dura(s) {
+  const m = Math.round(s / 60);
+  if (m < 1) return s > 0 ? "<1 min" : "0 min";
+  return [m >= 60 ? `${Math.floor(m / 60)} h` : "", m % 60 ? `${m % 60} min` : ""].filter(Boolean).join(" ");
+}
+const marca = (cat) => { const i = crear("i", "marca"); i.style.background = `var(--${cat})`; return i; };
+function barra(parte, color, clase = "") {
+  const b = crear("div", "barra " + clase), i = crear("i");
+  i.style.width = 100 * parte + "%";
+  if (color) i.style.background = `var(--${color})`;
+  b.append(i); b.setAttribute("aria-hidden", "true");
+  return b;
+}
+
+async function cambiar(cuerpo) {
+  const r = await fetch("/api/tiempo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cuerpo) }).catch(() => null);
+  const aviso = $("#aviso"); aviso.hidden = false;
+  if (!r || !r.ok) { aviso.textContent = "No se pudo guardar el cambio. Prueba otra vez."; return; }
+  datos = await r.json();
+  aviso.textContent = datos.texto;
+  pintar();
+}
+
+function pintar() {
+  const nombre = datos.categorias, vacio = (t) => crear("p", "tenue", t);
+  $("#cargando").hidden = true; $("#todo").hidden = false;
+  $("#pausado").hidden = !datos.pausado;
+  $("#pausa").textContent = datos.pausado ? "Reanudar" : "Pausar";
+  $("#pausa").className = datos.pausado ? "si" : "";
+
+  const hoy = $("#hoy"), leyenda = crear("div", "leyenda");
+  for (const [cat, s] of Object.entries(datos.hoy.categorias)) {
+    const l = crear("span"); l.append(marca(cat), `${nombre[cat]} ${dura(s)}`); leyenda.append(l);
+  }
+  hoy.replaceChildren(...(datos.horas.length ? [crear("p", "total", dura(datos.hoy.total)), leyenda, ...datos.horas.map((h) => {
+    const f = crear("div", "hora"), b = crear("div", "apilada"), partes = Object.entries(h.categorias), total = partes.reduce((t, [, s]) => t + s, 0);
+    for (const cat of Object.keys(nombre)) if (h.categorias[cat]) {
+      const i = crear("i"); i.style.width = 100 * h.categorias[cat] / 3600 + "%"; i.style.background = `var(--${cat})`; b.append(i);
+    }
+    f.title = partes.map(([cat, s]) => `${nombre[cat]}: ${dura(s)}`).join(" · ");
+    b.setAttribute("role", "img"); b.setAttribute("aria-label", f.title);
+    f.append(crear("span", "", `${h.hora}:00`), b, crear("span", "", dura(total)));
+    return f;
+  })] : [vacio("Hoy todavía no hay nada anotado. Usa el PC un rato y vuelve.")]));
+
+  const mayor = Math.max(1, ...datos.semana.flatMap((c) => [c.segundos, c.antes]));
+  $("#semana").replaceChildren(...(datos.semana.length ? datos.semana.map((c) => {
+    const d = crear("div", "dato"), f = crear("div", "fila"), dif = c.segundos - c.antes, n = crear("span");
+    n.append(marca(c.categoria), nombre[c.categoria]);
+    const cambio = Math.abs(dif) < 60 ? "igual que la pasada" : `${dura(Math.abs(dif))} ${dif > 0 ? "más" : "menos"} que la pasada`;
+    const v = crear("span", "", dura(c.segundos) + " "); v.append(crear("small", "", c.antes ? cambio : "la pasada, nada"));
+    f.append(n, v);
+    d.append(f, barra(c.segundos / mayor, c.categoria), barra(c.antes / mayor, "", "antes"));
+    return d;
+  }).concat(crear("small", "", "La barra gris es la semana pasada hasta este mismo día y hora.")) : [vacio("Sin datos de esta semana.")]));
+
+  $("#programas").replaceChildren(...(datos.programas.length ? datos.programas.map((p) => {
+    const f = crear("div", "programa"), s = crear("select");
+    for (const [c, n] of Object.entries(nombre)) { const o = crear("option", "", n); o.value = c; o.selected = c === p.categoria; s.append(o); }
+    s.setAttribute("aria-label", "Categoría de " + p.nombre);
+    s.onchange = () => cambiar({ accion: "categoria", programa: p.nombre, categoria: s.value });
+    f.append(crear("span", "", p.nombre), crear("span", "tenue", dura(p.segundos)), s);
+    return f;
+  }) : [vacio("Sin datos de esta semana.")]));
+
+  $("#metas").replaceChildren(...(datos.metas.length ? datos.metas.map((m) => {
+    const d = crear("div", "dato"), f = crear("div", "fila"), t = crear("span", "crece");
+    const pasada = m.tipo === "max" && !m.cumplida;
+    t.append(marca(m.categoria), `${m.tipo === "max" ? "Máximo" : "Mínimo"} ${dura(m.horas * 3600)} de ${nombre[m.categoria].toLowerCase()}`);
+    t.append(crear("small", "llevas", `Llevas ${dura(m.llevas)}${pasada ? " · te pasaste" : m.tipo === "min" && m.cumplida ? " · cumplida" : ""}`));
+    f.append(t, boton("Quitar", () => cambiar({ accion: "meta", categoria: m.categoria, tipo: m.tipo, horas: 0 })));
+    d.append(f, barra(Math.min(1, m.llevas / (m.horas * 3600)), m.categoria));
+    return d;
+  }) : [vacio("Sin metas. JARVIS avisa una sola vez al día si te pasas o si te falta.")]));
+  if (!$("#m-cat").options.length) for (const [c, n] of Object.entries(nombre)) { const o = crear("option", "", n); o.value = c; o.selected = c === "juegos"; $("#m-cat").append(o); }
+  pintarBorrar();
+}
+
+function pintarBorrar() {
+  $("#borrar").replaceChildren(...(borrando ? [crear("span", "crece", "¿Borrar todo lo anotado? No se puede recuperar."),
+    boton("Sí, borrar", () => { borrando = false; cambiar({ accion: "borrar" }); }, "si"), boton("No", () => { borrando = false; pintarBorrar(); })]
+    : [crear("span", "crece tenue", "Lo de más de 90 días se borra solo."), boton("Borrar todo", () => { borrando = true; pintarBorrar(); })]));
+}
+
+$("#pausa").onclick = () => datos && cambiar({ accion: datos.pausado ? "reanudar" : "pausar" });
+$("#meta").onsubmit = (e) => { e.preventDefault(); cambiar({ accion: "meta", tipo: $("#m-tipo").value, horas: $("#m-horas").value, categoria: $("#m-cat").value }); };
+async function cargar() {
+  const r = await fetch("/api/tiempo").catch(() => null);
+  if (r && r.ok) { datos = await r.json(); pintar(); }
+  else if (!datos) $("#cargando").textContent = "No pude cargar los datos. ¿JARVIS está abierto en el PC?";
+}
+cargar();
+setInterval(() => { if (!document.hidden && !borrando && !document.activeElement.matches("select, input")) cargar(); }, 60000);
+</script></body></html>
