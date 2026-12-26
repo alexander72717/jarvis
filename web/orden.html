@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#131313">
+<title>JARVIS · Ordenar archivos</title>
+<link rel="icon" href="/static/jarvis.png">
+<link rel="stylesheet" href="/static/pagina.css">
+<style>
+.grupo { display: flex; align-items: center; gap: 10px; min-height: 40px; margin: 18px 0 4px; color: var(--tenue); font-size: 14px; font-weight: 600; cursor: pointer; }
+input[type=checkbox] { flex: none; width: 22px; height: 22px; margin: 0; accent-color: var(--acento); }
+.archivo { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 6px; padding: 10px 12px; border-radius: 14px; background: var(--caja); }
+.archivo.fuera { opacity: .5; }
+.archivo > div { flex: 1; min-width: 0; }
+.archivo input[type=checkbox] { margin-top: 9px; }
+.nombre { display: flex; align-items: center; gap: 4px; }
+.nombre input { padding: 8px 10px; background: var(--alta); border-radius: 9px; }
+.archivo small { display: block; margin: 4px 2px 0; overflow-wrap: anywhere; }
+.archivo small.mal { color: var(--mal); }
+.pie { position: sticky; bottom: 0; padding: 12px 0; background: linear-gradient(transparent, var(--fondo) 30%); }
+#aviso { margin: 10px 4px; padding: 12px 14px; border-radius: 14px; background: var(--caja); }
+</style>
+</head>
+<body><main>
+<h1 id="titulo">Ordenar archivos</h1>
+<p class="tenue" id="sub">Elige qué ordenar. Primero verás un plan: nada se mueve hasta que lo apruebes, nada se borra y todo se puede deshacer.</p>
+<div class="fila" id="carpetas"></div>
+<p id="aviso" role="status" hidden></p>
+<div id="cuerpo"></div>
+</main>
+<script>
+"use strict";
+const $ = (s) => document.querySelector(s);
+const PARAMS = new URLSearchParams(location.search), INCRUSTADO = PARAMS.has("incrustado");
+let plan = null, ocupado = false;
+
+function crear(etiqueta, clase, texto) {
+  const e = document.createElement(etiqueta);
+  if (clase) e.className = clase;
+  if (texto !== undefined) e.textContent = texto;
+  return e;
+}
+function boton(texto, accion, clase = "") { const b = crear("button", clase, texto); b.type = "button"; b.onclick = accion; b.disabled = ocupado; return b; }
+function avisar(texto) { $("#aviso").hidden = !texto; $("#aviso").textContent = texto || ""; }
+const tamano = (b) => b >= 1e9 ? (b / 1e9).toFixed(1) + " GB" : b >= 1e6 ? (b / 1e6).toFixed(1) + " MB" : Math.max(1, Math.round(b / 1e3)) + " KB";
+
+async function pedir(ruta, datos) {
+  const r = await fetch("/api/orden" + ruta, datos && { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(datos) }).catch(() => null);
+  const cuerpo = r ? await r.json().catch(() => null) : null;
+  if (r && r.ok && cuerpo) return cuerpo;
+  avisar((cuerpo && cuerpo.error) || "No pude hablar con JARVIS. ¿Está abierto en el PC?");
+  return null;
+}
+
+function mostrar(p) {
+  plan = p;
+  history.replaceState(null, "", "/orden" + (p ? `?id=${encodeURIComponent(p.id)}${INCRUSTADO ? "&incrustado=1" : ""}` : INCRUSTADO ? "?incrustado=1" : ""));
+  pintar();
+}
+
+async function planear(carpeta) {
+  ocupado = true; plan = null; pintar();
+  avisar(`Mirando ${carpeta}… Si hay escaneos sin nombre los leo uno por uno (su texto va a la IA para ponerles título), y puede tardar un minuto.`);
+  const p = await pedir("", { carpeta });
+  ocupado = false;
+  if (p) { avisar(""); mostrar(p); } else pintar();
+}
+
+const partir = (n) => { const i = n.lastIndexOf("."); return i > 0 ? [n.slice(0, i), n.slice(i)] : [n, ""]; };
+
+function fila(item) {
+  const f = crear("div", "archivo"), marca = crear("input"), cuerpo = crear("div"), linea = crear("div", "nombre"), nombre = crear("input");
+  const [base, extension] = partir(item.nombre);
+  marca.type = "checkbox"; marca.checked = true; marca.dataset.id = item.id; marca.setAttribute("aria-label", "Mover " + item.origen);
+  marca.onchange = () => { f.classList.toggle("fuera", !marca.checked); contar(); };
+  nombre.value = base; nombre.maxLength = 90; nombre.dataset.nombre = item.id; nombre.dataset.extension = extension; nombre.setAttribute("aria-label", "Nombre nuevo de " + item.origen);
+  linea.append(nombre, crear("span", "tenue", extension));
+  cuerpo.append(linea, crear("small", "", [item.nombre !== item.origen ? "Antes: " + item.origen : "", item.motivo, tamano(item.bytes)].filter(Boolean).join(" · ")));
+  f.append(marca, cuerpo);
+  return f;
+}
+
+function contar() {
+  const n = document.querySelectorAll("[data-id]:checked").length, b = $("#aplicar");
+  b.textContent = n ? `Mover ${n} archivo${n === 1 ? "" : "s"}` : "No hay nada marcado";
+  b.disabled = ocupado || !n;
+  for (const g of document.querySelectorAll("[data-grupo]")) {
+    const suyas = [...g.closest("section").querySelectorAll("[data-id]")], si = suyas.filter((c) => c.checked).length;
+    g.checked = si === suyas.length; g.indeterminate = si > 0 && si < suyas.length;
+  }
+}
+
+async function aplicar() {
+  const items = {};
+  for (const c of document.querySelectorAll("[data-id]:checked")) {
+    const n = document.querySelector(`[data-nombre="${CSS.escape(c.dataset.id)}"]`);
+    items[c.dataset.id] = n.value + n.dataset.extension;
+  }
+  ocupado = true; $("#aplicar").disabled = true; avisar("Moviendo…");
+  const r = await pedir(`/${encodeURIComponent(plan.id)}/aplicar`, { items });
+  ocupado = false;
+  if (r) { avisar(r.texto); mostrar(r.plan); } else contar();
+}
+
+async function deshacer(id) {
+  if (ocupado) return;
+  ocupado = true; avisar("Devolviendo todo a su sitio…");
+  const r = await pedir(`/${encodeURIComponent(id)}/deshacer`, {});
+  ocupado = false;
+  if (r) { avisar(r.texto); mostrar(r.plan); } else pintar();
+}
+
+function pintarPropuesto(cuerpo) {
+  const quietos = Object.entries(plan.quietos).map(([por, n]) => `${n} ${por}`);
+  if (plan.sin_nombrar) quietos.push(`${plan.sin_nombrar} escaneos quedan con su nombre de antes; ordena otra vez para nombrarlos`);
+  if (quietos.length) cuerpo.append(crear("p", "tenue", "No toco: " + quietos.join(", ") + "."));
+  if (!plan.items.length) { cuerpo.append(crear("p", "vacio", `En ${plan.carpeta} no hay nada suelto que ordenar.`)); return; }
+  const grupos = new Map();
+  for (const i of plan.items) grupos.set(i.carpeta, [...(grupos.get(i.carpeta) || []), i]);
+  for (const [tipo, items] of [...grupos].sort((a, b) => b[1].length - a[1].length)) {
+    const s = crear("section"), g = crear("label", "grupo"), c = crear("input");
+    c.type = "checkbox"; c.checked = true; c.dataset.grupo = tipo;
+    c.onchange = () => { for (const x of s.querySelectorAll("[data-id]")) { x.checked = c.checked; x.closest(".archivo").classList.toggle("fuera", !c.checked); } contar(); };
+    g.append(c, `${tipo} (${items.length})`);
+    s.append(g, ...items.map(fila));
+    cuerpo.append(s);
+  }
+  const pie = crear("div", "fila pie"), b = boton("", aplicar, "si crece");
+  b.id = "aplicar"; pie.append(b, boton("Dejar así", () => { avisar(""); inicio(); }));
+  cuerpo.append(pie);
+  contar();
+}
+
+function pintarHecho(cuerpo) {
+  const tocados = plan.items.filter((i) => i.movido || i.error);
+  if (plan.estado === "aplicado" && tocados.some((i) => i.movido)) cuerpo.append(boton("Deshacer este orden", () => deshacer(plan.id), "si"));
+  cuerpo.append(crear("h2", "", plan.estado === "deshecho" ? "Este orden se deshizo" : "Lo que se movió"));
+  for (const i of tocados) {
+    const f = crear("div", "archivo"), d = crear("div");
+    d.append(crear("span", "", i.movido || i.origen), crear("small", i.error ? "mal" : "", i.error ? `Se quedó en su sitio: ${i.error}` : `${i.devuelto ? "Devuelto desde" : "En"} ${i.carpeta} · antes: ${i.origen}`));
+    f.append(d); cuerpo.append(f);
+  }
+  if (!tocados.length) cuerpo.append(crear("p", "vacio", "No se movió nada."));
+}
+
+function pintar() {
+  const cuerpo = $("#cuerpo");
+  for (const b of $("#carpetas").children) b.disabled = ocupado;
+  $("#titulo").textContent = plan ? "Ordenar " + plan.carpeta : "Ordenar archivos";
+  cuerpo.replaceChildren();
+  if (plan) (plan.estado === "propuesto" ? pintarPropuesto : pintarHecho)(cuerpo);
+}
+
+async function inicio() {
+  mostrar(null);
+  const r = await pedir("");
+  if (!r) return;
+  $("#carpetas").replaceChildren(...r.carpetas.map((c) => boton(c, () => planear(c))));
+  if (plan || ocupado) return;
+  const cuerpo = $("#cuerpo");
+  if (r.historial.length) cuerpo.append(crear("h2", "", "Antes"));
+  for (const h of r.historial) {
+    const f = crear("div", "tarjeta fila"), d = crear("div", "crece");
+    d.append(crear("div", "", h.carpeta), crear("small", "", `${new Date(h.creado * 1000).toLocaleString("es", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })} · ${h.movidos} movidos${h.estado === "deshecho" ? " · deshecho" : ""}`));
+    f.append(d, boton("Ver", async () => { const p = await pedir("/" + encodeURIComponent(h.id)); if (p) { avisar(""); mostrar(p); } }));
+    if (h.estado === "aplicado" && h.movidos) f.append(boton("Deshacer", () => deshacer(h.id)));
+    cuerpo.append(f);
+  }
+}
+
+(async () => {
+  const id = PARAMS.get("id");
+  await inicio();
+  if (id) { const p = await pedir("/" + encodeURIComponent(id)); if (p) mostrar(p); }
+})();
+</script></body></html>
