@@ -598,6 +598,10 @@ class Conversacion:
             self._enlace(f"◈ {ev.get('titulo') or 'Análisis'} · ver", lambda: self.abrir_visor(ev.get("titulo") or "Análisis", url=url))
         elif tipo == "visual" and ev.get("cerrar"):
             self.cerrar_visor()
+        elif tipo == "pagina_mostrar" and re.match(r"/(?!/)", ev.get("ruta", "")):  # solo páginas propias de JARVIS
+            self.abrir()
+            self.abrir_visor(ev["titulo"], self.url + ev["ruta"])
+            self._enlace(f"◈ {ev['titulo']} · ver", lambda: self.abrir_visor(ev["titulo"], self.url + ev["ruta"]))
         elif tipo == "guardado_mostrar":
             self.abrir()
             self.abrir_guardado(ev["id"], ev["titulo"])

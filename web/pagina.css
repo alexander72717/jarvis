@@ -1,0 +1,27 @@
+/* Las páginas propias de JARVIS que se ven en el visor del PC y en la app del celular: mismos grises que la isla. */
+:root { color-scheme: dark; --fondo: #131313; --caja: #1a1a1a; --alta: #262626; --linea: rgba(255, 255, 255, .08); --texto: #f0f0f0;
+  --tenue: #9a9a9a; --acento: #a9bed4; --bien: #a8cdb4; --aviso: #d9c7a4; --mal: #d79a9a; }
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; background: var(--fondo); color: var(--texto); font: 15px/1.45 Inter, "Segoe UI", system-ui, sans-serif; }
+body { overflow-x: hidden; }
+main { max-width: 860px; margin: 0 auto; padding: 16px 16px 40px; }
+h1 { margin: 2px 4px 4px; font-size: 19px; font-weight: 600; }
+h2 { margin: 22px 4px 8px; color: var(--tenue); font-size: 13px; font-weight: 600; }
+p { margin: 6px 4px; overflow-wrap: anywhere; }
+.tenue, small { color: var(--tenue); font-size: 13px; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button, .boton { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; padding: 0 14px; border: 0; border-radius: 12px;
+  background: var(--caja); color: var(--texto); cursor: pointer; text-decoration: none; }
+button:hover, .boton:hover { background: var(--alta); }
+button.si, .boton.si { background: var(--acento); color: #1c1c1c; font-weight: 600; }
+button:disabled { opacity: .5; cursor: default; }
+input, select, textarea { width: 100%; min-width: 0; padding: 10px 14px; border: 0; border-radius: 12px; background: var(--caja); }
+:focus-visible { outline: 2px solid var(--acento); outline-offset: 1px; }
+.fila { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.fila > .crece { flex: 1; min-width: 0; }
+.tarjeta { margin-bottom: 8px; padding: 14px 16px; border-radius: 16px; background: var(--caja); }
+.rejilla { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.barra { height: 6px; border-radius: 6px; background: var(--alta); overflow: hidden; }
+.barra i { display: block; height: 100%; border-radius: 6px; background: var(--acento); }
+.vacio { padding: 24px 6px; color: var(--tenue); }
+[hidden] { display: none !important; }

@@ -16,7 +16,7 @@ from fastapi import Body, FastAPI, File, Form, Request, UploadFile, WebSocket, W
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import audifonos, config, herramientas, isla, voz
+from . import audifonos, config, extras, herramientas, isla, voz
 from .agente import Agente
 from .memoria import Memoria
 from .proveedores import CATALOGO
@@ -57,7 +57,7 @@ async def difundir_a_otros(origen, evento: dict):
 
 
 # lo que abre algo en pantalla: si se pidió desde el celular, el PC ni se entera
-SE_ABRE = {"calendario_mostrar", "guardado_mostrar", "tablero_mostrar", "visual", "control_remoto"}
+SE_ABRE = {"pagina_mostrar", "calendario_mostrar", "guardado_mostrar", "tablero_mostrar", "visual", "control_remoto"}
 
 
 async def difundir(evento: dict, desde: str = ""):
@@ -307,8 +307,27 @@ async def modo_actual() -> str | None:
     return (modos.activo() or {}).get("nombre")
 
 
+async def _cuidar(modulo):
+    """El vigilante de un extra: si falla se anota y se reintenta, sin llevarse a los demás."""
+    while True:
+        try:
+            await modulo.tarea(extras.JARVIS)
+            return
+        except Exception:  # noqa: BLE001
+            log.exception("la tarea de %s falló", modulo.__name__)
+            await asyncio.sleep(60)
+
+
+def _error_del_bucle(loop, contexto: dict):
+    """El celular se va sin despedirse (se apaga la pantalla, cambia de red): Windows lo reporta como error y no lo es."""
+    if isinstance(contexto.get("exception"), ConnectionResetError):
+        return
+    loop.default_exception_handler(contexto)
+
+
 @asynccontextmanager
 async def vida(app):
+    asyncio.get_running_loop().set_exception_handler(_error_del_bucle)
     await router.iniciar()
     await silencio.recuperar_tras_cierre()
     tareas = [asyncio.create_task(t()) for t in (tarea_metricas, tarea_router, tarea_recordatorios, silencio.vigilante)]
@@ -316,6 +335,8 @@ async def vida(app):
     tareas.append(asyncio.create_task(tecla.escuchar(tecla_pulsada)))
     tareas.append(asyncio.create_task(musica.observador()))
     tareas.append(asyncio.create_task(ENLACE.mantener(router, memoria)))
+    extras.JARVIS = extras.Jarvis(memoria, completar_rapido, avisar_pantallas, difundir)
+    tareas += [asyncio.create_task(_cuidar(m)) for m in extras.MODULOS if hasattr(m, "tarea")]
     from . import claude_code
 
     claude_code.AVISAR = avisar_pantallas
@@ -374,6 +395,19 @@ async def error_del_cerebro(request: Request, e: httpx.HTTPStatusError):
         cuerpo = {"error": e.response.text[:200]}
     return JSONResponse(cuerpo, e.response.status_code)
 app.mount("/static", StaticFiles(directory=config.WEB), name="static")
+for _m in extras.MODULOS:
+    if getattr(_m, "rutas", None):
+        app.include_router(_m.rutas)
+
+
+@app.get("/mas")
+async def pagina_mas():
+    return FileResponse(config.WEB / "mas.html", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/api/mas")
+async def todo_lo_que_hace():
+    return extras.paginas()
 
 LOCALES = {"127.0.0.1", "::1", "localhost"}
 REENVIADO = ("x-forwarded-for", "forwarded", "tailscale-user-login")  # un proxy local entrega lo de fuera desde 127.0.0.1

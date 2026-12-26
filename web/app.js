@@ -713,6 +713,9 @@ function manejar(ev) {
     case "visual":
       cerrarVisual();
       return;
+    case "pagina_mostrar":
+      if (/^\/(?!\/)/.test(ev.ruta || "")) abrirPagina(ev.ruta + (ev.ruta.includes("?") ? "&" : "?") + "incrustado=1", ev.titulo || "JARVIS");
+      return;
     case "guardado_mostrar": {
       mostrarGuardado(ev);
       const c = chip("◈ " + ev.titulo + " · ver", "visual");

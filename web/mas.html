@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#131313">
+<title>JARVIS · Todo lo que sabe hacer</title>
+<link rel="icon" href="/static/jarvis.png">
+<link rel="stylesheet" href="/static/pagina.css">
+<style>
+.ficha { display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 4px; padding: 14px; border-radius: 16px; text-align: left; }
+.ficha i { font-style: normal; font-size: 22px; }
+.ficha b { font-weight: 600; }
+.frase { padding: 9px 14px; border-radius: 12px; background: var(--caja); margin-bottom: 6px; }
+</style>
+</head>
+<body><main><h1>Todo lo que sabe hacer</h1><p class="tenue">Toca una tarjeta, o dile a JARVIS cualquiera de las frases.</p>
+<div class="rejilla" id="fichas"></div><h2>Prueba a decirle</h2><div id="frases"></div></main>
+<script>
+"use strict";
+const sufijo = new URLSearchParams(location.search).has("incrustado") ? "?incrustado=1" : "";
+fetch("/api/mas").then((r) => r.json()).then((paginas) => {
+  for (const p of paginas) {
+    const a = document.createElement("a");
+    a.className = "boton ficha"; a.href = p.ruta + sufijo;
+    for (const [tag, texto] of [["i", p.icono], ["b", p.titulo], ["small", p.que]]) {
+      const e = document.createElement(tag); e.textContent = texto || ""; a.append(e);
+    }
+    if (p.ruta) document.querySelector("#fichas").append(a);
+    for (const f of p.frases || []) {
+      const d = document.createElement("div"); d.className = "frase"; d.textContent = `«${f}»`; document.querySelector("#frases").append(d);
+    }
+  }
+});
+</script></body></html>

@@ -55,11 +55,15 @@ def P(tipo, desc, enum=None, items=None):
     return d
 
 
-def herramienta(nombre, descripcion, params=None, requeridos=(), peligrosa=False, solo_pc=False, timeout=120):
-    """timeout: segundos que el cerebro espera cuando la ejecuta el PC (laminar e imprimir tardan minutos)."""
+def herramienta(nombre, descripcion, params=None, requeridos=(), peligrosa=False, solo_pc=False, timeout=120, palabras=(), ajeno=False,
+                delicada=False):
+    """timeout: segundos que el cerebro espera cuando la ejecuta el PC (laminar e imprimir tardan minutos).
+    palabras: si alguna sale en la charla, se le ofrece a la IA (igual que GRUPOS). ajeno: devuelve texto escrito por otros.
+    delicada: pide permiso si en ese turno se leyó algo ajeno (ver candado.py)."""
     def deco(fn):
         HERRAMIENTAS[nombre] = {"fn": fn, "desc": descripcion, "params": params or {}, "req": list(requeridos),
-                                "peligrosa": peligrosa, "solo_pc": solo_pc, "timeout": timeout}
+                                "peligrosa": peligrosa, "solo_pc": solo_pc, "timeout": timeout,
+                                "palabras": tuple(_sin_tildes(p) for p in palabras), "ajeno": ajeno, "delicada": delicada}
         return fn
     return deco
 
@@ -179,6 +183,7 @@ def relevantes(contexto: str, usadas: set | None = None) -> set:
     for nombres, palabras in GRUPOS:
         if any(_sin_tildes(p) in t for p in palabras):
             elegidas |= nombres
+    elegidas |= {k for k, v in HERRAMIENTAS.items() if any(p in t for p in v.get("palabras", ()))}
     from . import analisis
 
     if analisis.activo():  # en pleno análisis sus respuestas no traen palabras clave: el tablero sigue a mano
@@ -1124,3 +1129,6 @@ async def guardar_en_pc(ctx, archivo=None, carpeta="Descargas"):
 
 # herramientas que viven en su propio módulo (se registran al importarlas)
 from . import analisis, calendario, claude_code, guardados, mejora, enfoque, escritorio, habilidades, impresion3d, modos, notion, piezas, proyectos, registro, respaldo, tareas, vigilancias  # noqa: E402,F401
+from . import extras  # noqa: E402
+
+extras.cargar()

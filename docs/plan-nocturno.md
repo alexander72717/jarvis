@@ -1,0 +1,50 @@
+# Plan de la noche del 25 al 26 de diciembre
+
+De 42 ideas encontradas en proyectos parecidos (openWakeWord, isair/jarvis, brocode47/jarvis, Pipecat, Home Assistant Assist, Khoj, Leon,
+OpenClaw, screenpipe, Raycast, PowerToys, NotchNook, Wispr Flow, NotebookLM, Anki/FSRS) y las propias, se integran estas. Cada una se
+construye, se prueba hasta que funciona y se guarda en su propio commit antes de pasar a la siguiente.
+
+**Reglas:** gratis y sin cuentas nuevas; el micrófono abierto y todo lo que registre actividad se puede apagar de un clic; nada toca
+hardware ni mueve archivos sin que se pida; los puertos seriales no se abren solos; lo dicho desde el celular no altera el PC.
+
+## Base
+- [x] 0. Funciones en archivos sueltos (`jarvis/extras/`), página «Todo lo que sabe hacer» y candado contra instrucciones escondidas
+
+## Estudiar
+- [ ] 1. Mis apuntes: pregunta a tus PDF y notas, con archivo y página
+- [ ] 2. Tarjetas y quices con repetición espaciada (FSRS), también de idiomas con pronunciación
+- [ ] 3. Podcast de un tema a dos voces, para oír en el celular
+- [ ] 4. Tutor: pregunta en vez de dar la respuesta, y «explícamelo tú»
+- [ ] 5. Grabar la clase: transcripción, resumen, tareas y tarjetas
+
+## Hablarle sin manos
+- [ ] 6. «Hey Jarvis», deja de grabar solo, conversación seguida e interrumpirlo hablando
+
+## La isla
+- [ ] 7. Temporizadores, pomodoro y cronómetro vivos
+- [ ] 8. Soltar archivos encima y elegir qué hacer
+
+## Escribir en cualquier programa
+- [ ] 9. Modo comando: «hazlo más formal» sobre lo seleccionado
+- [ ] 10. Dictado que se corrige y conoce tu vocabulario
+- [ ] 11. Copiar el texto de cualquier parte de la pantalla
+
+## Taller
+- [ ] 12. Calculadora de taller: electrónica, engranajes, baterías, impresión
+- [ ] 13. Vuelo del cohete: análisis del registro y ventana de lanzamiento según el viento
+- [ ] 14. Monitor serial de ESP32 que explica los fallos
+- [ ] 15. Inventario de componentes: qué tengo, dónde, qué me falta
+
+## Día a día
+- [ ] 16. En qué se va el tiempo del PC y los juegos de Steam
+- [ ] 17. Ordenar descargas y escaneos con nombre de verdad, con deshacer
+- [ ] 18. Bitácora de un proyecto para la feria, con evidencia
+- [ ] 19. Buscar en todo lo que hemos hablado
+- [ ] 20. Modo exposición: el celular pasa las diapositivas
+- [ ] 21. Que cualquier programa avise a la isla al terminar
+
+## Cierre
+- [ ] Revisión final con varios agentes, prueba completa en vivo, README y resumen
+
+**Descartado:** grabar la pantalla todo el tiempo (privacidad), gestos con la cámara (muy pesado y se equivoca), servidores MCP y habilidades de
+mercados (código ajeno), instalar Khoj u otro asistente entero (duplica lo que hay).

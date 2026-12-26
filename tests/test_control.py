@@ -71,10 +71,11 @@ def main():
             w.send_json({"t": "malo"})
             w.send_json({"t": "bajar"})
             assert cuadro() == b"cuadro1"
-        for _ in range(50):
-            if gestos[-1] == "subir":
-                break
-            time.sleep(0.02)
+            w.close()  # se espera aquí dentro: al salir del «with», el cliente de prueba cancela al servidor
+            for _ in range(250):
+                if gestos[-1] == "subir":
+                    break
+                time.sleep(0.02)
         assert gestos == ["bajar", "subir"], gestos
     finally:
         c.capturar, c.accion, c.cursor, c.activo, s._ws_permitido = originales

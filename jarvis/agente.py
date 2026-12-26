@@ -9,7 +9,7 @@ import re
 from pathlib import Path
 
 from . import registro
-from . import config, herramientas
+from . import candado, config, herramientas
 from .herramientas import Contexto, fecha_legible, ubicacion
 from .router import SinProveedores
 
@@ -336,6 +336,7 @@ class Agente:
             mensajes[0] = {**mensajes[0], "content": mensajes[0]["content"] + nota + ")"}
         await self.atajo(texto, ctx, emit, sesion, mensajes)
         final, meta, en_vuelta, insistido = "", {}, set(), False
+        ajeno = ""  # lo que se leyó de otros en este turno (ver candado.py)
         probo_local = nivel == "local"
 
         for paso in range(10):
@@ -418,13 +419,16 @@ class Agente:
                 en_vuelta.add(c["name"])
                 await emit({"type": "herramienta", "nombre": c["name"], "args": args, "estado": "inicio"})
                 autorizada = None
-                if herramientas.es_peligrosa(c["name"]):
+                ficha = herramientas.HERRAMIENTAS.get(c["name"])
+                if herramientas.es_peligrosa(c["name"]) or (ajeno and candado.pide_permiso(c["name"], args, texto, ajeno, ficha)):
                     ok = autorizada = await confirmar(c["name"], args)
                     resultado = await herramientas.ejecutar(c["name"], args, ctx) if ok else "El usuario NO autorizó esta acción. No la ejecutes ni insistas."
                 else:
                     resultado = await herramientas.ejecutar(c["name"], args, ctx)
                 await emit({"type": "herramienta", "nombre": c["name"], "args": args, "estado": "fin", "resultado": resultado[:400]})
                 registro.anotar(c["name"], args, canal, resultado, autorizada)
+                if candado.es_ajena(c["name"], args, ficha):
+                    ajeno += "\n" + resultado
                 if nivel == "local" and (len(resultado) > 2500 or paso >= 2 or c["name"] not in herramientas.todas()):
                     nivel = "inteligente"
                     mensajes[0] = {"role": "system", "content": await self.sistema(canal, texto) + guia}
