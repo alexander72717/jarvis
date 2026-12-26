@@ -33,10 +33,13 @@ def lista() -> list:
 
 
 def _guardar():
-    ARCHIVO.parent.mkdir(parents=True, exist_ok=True)
-    tmp = ARCHIVO.with_suffix(".tmp")
-    tmp.write_text(json.dumps(lista(), ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, ARCHIVO)
+    try:
+        ARCHIVO.parent.mkdir(parents=True, exist_ok=True)
+        tmp = ARCHIVO.with_suffix(".tmp")
+        tmp.write_text(json.dumps(lista(), ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, ARCHIVO)
+    except OSError:  # el tiempo ya corre y suena aunque no se pueda guardar; el próximo cambio pone el archivo al día
+        log.exception("no pude guardar los temporizadores")
 
 
 def queda(t: dict, ahora: float | None = None) -> float:
@@ -116,10 +119,7 @@ def vencer(ahora: float | None = None) -> list[str]:
             t |= {"fase": "estudio", "ronda": t["ronda"] + 1, "dura": t["estudio"], "inicio": ahora, "fin": ahora + t["estudio"]}
             avisos.append(f"Se acabó el descanso: ronda {t['ronda']} de {t['rondas']}{de}.")
     if avisos:
-        try:
-            _guardar()
-        except OSError:  # la alarma suena aunque no se pueda guardar; el próximo cambio pone el archivo al día
-            log.exception("no pude guardar los temporizadores")
+        _guardar()
     return avisos
 
 
@@ -138,11 +138,17 @@ def para_isla() -> dict | None:
         "fase": t.get("fase"), "ronda": t.get("ronda"), "rondas": t.get("rondas"), "mas": len(vivos) - 1}
 
 
-def _buscar(nombre: str | None, tipo: str | None = "") -> dict | None:
+# a cuáles les hace algo cada acción: sin decir cuál, uno de esos va antes que el que más importa
+SIRVE = {"seguir": lambda t: t["pausado"], "sumar": lambda t: t["tipo"] != "cronometro", "saltar": lambda t: t["tipo"] == "pomodoro"}
+
+
+def _buscar(nombre: str | None, tipo: str | None = "", accion: str = "") -> dict | None:
     from ..herramientas import _sin_tildes
 
     n = _sin_tildes(str(nombre or "").strip())
     vivos = [t for t in _vivos() if tipo in ("", None, t["tipo"])]
+    if accion in SIRVE:
+        vivos.sort(key=SIRVE[accion], reverse=True)
     if not n:
         return vivos[0] if vivos else None
     return next((t for t in vivos if n in _sin_tildes(t["nombre"]) or _sin_tildes(t["nombre"]) in n and t["nombre"] or n == t["tipo"]), None)
@@ -175,14 +181,14 @@ async def temporizador(ctx, accion, tipo="", minutos=None, nombre="", rondas=RON
         return "Cronómetro en marcha." if t["tipo"] == "cronometro" else f"Listo: {decir(t['dura'])}{' para ' + t['nombre'] if t['nombre'] else ''}."
     if accion == "ver":
         return " ".join(_como(t) for t in lista()) or "No hay ningún tiempo corriendo."
-    t = _buscar(nombre, tipo)
+    t = _buscar(nombre, tipo, accion)
     if not t:
         return "No hay ningún tiempo corriendo." if not lista() else "No encontré ese. Hay: " + " ".join(_como(x) for x in lista())
     try:
         cambiar(t, accion, minutos or 1)
     except (ValueError, TypeError):
         return "No entendí cuánto tiempo."
-    return f"Cancelado: {_cual(t)}." if accion == "cancelar" else "Siguiente fase." if accion == "saltar" else _como(t)
+    return f"Cancelado: {_cual(t)}." if accion == "cancelar" else "Siguiente fase." if accion == "saltar" and t["tipo"] == "pomodoro" else _como(t)
 
 
 @rutas.get("/tiempos")

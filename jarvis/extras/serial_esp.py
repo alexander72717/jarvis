@@ -47,7 +47,8 @@ FALLOS = [(c, re.compile(p, re.I), q, r) for c, p, q, r in (
 )]
 # un contador en cero («SD fail=0», «0 errores», «errores de lectura: 0») es que todo va bien; solo se quita donde el patrón es así de general
 CUENTAN = ("i2c", "sd", "sensor")
-EN_CERO = re.compile(r"\b\w*(?:fall|fail|err|timeout|nack)\w*\s*[:=]?\s*0+\b(?!\.\d)|\b(?:fall[oa]s|errores|errors|failures|fails)(?:\s+\w+){1,2}\s*[:=]\s*0+\b(?!\.\d)|\b(?:0|no|sin|cero)\s+(?:fall|fail|err)\w*", re.I)
+EN_CERO = re.compile(r"\b\w*(?:fall|fail|err|timeout|nack)\w*\s*[:=]?\s*0+\b(?!\.\d)|\b(?:fall[oa]s|errores|errors|failures|fails)(?:\s+\w+){1,2}\s*[:=]\s*0+\b(?!\.\d)|\b(?:no|sin|cero)\s+(?:fall|fail|err)\w*"
+                     r"|\b0\s+(?:fall[oa]s|errores|errors|failures|fails)\b|(?<![a-z#][ #-])(?<!#)\b0\s+(?:fall|fail|err)\w*", re.I)  # en «MPU 0 failed» el 0 es cuál sensor
 ARRANQUE = re.compile(r"^(?:ets \w+ +\d+ \d{4}|ESP-ROM:|rst:0x)")
 VOLCADO = re.compile(r"^(?:Backtrace:|MEPC\s*:|Core\s+\d register dump|PC\s+:)")
 NUMERO = r"[-+]?\d+(?:\.\d+)?(?:e[-+]?\d+)?"

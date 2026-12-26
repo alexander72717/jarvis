@@ -54,6 +54,7 @@ casos = {"Brownout detector was triggered": "voltaje", "rst:0x8 (TG1WDT_SYS_RST)
          "Guru Meditation Error: Core  0 panic'ed (Load access fault)": None, "Todo bien": None,
          "SD ok, fallos: 0": None, "Tarjeta SD: 0 errores": None, "SD fail=0 ax=0.1": None, "heap_caps_get_free_size = 200000": None, "sensor IMU leidas: 10 failed: 0": None, "WiFi: Reason: 200 - BEACON_TIMEOUT": None,
          "i2c_errors=0": None, "Tarjeta SD, errores de lectura: 0": None, "SD fallos: 3": "sd", "SD init failed, err: 0": "sd", "sensor BMP failed: 0x76": "sensor", "tarjeta SD error 0.5": "sd", "WiFi Reason: 2 - AUTH_EXPIRED": "wifi",
+         "MPU 0 failed": "sensor", "imu #0 failed": "sensor", "sensor: 3 ok, 0 failed": None, "i2c bus 0 error": "i2c", "SD con 0 errores": None,
          "assert failed: 0 == x": "abort", "heap_caps_malloc failed": "sin_memoria", "Temperatura: 25.3": None, "wifi conectado": None, "Grabando en la SD": None}
 for texto, clave in casos.items():
     q = s.Placa()

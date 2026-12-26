@@ -134,9 +134,11 @@ $("#empezar").onclick = async () => { $("#empezar").disabled = true; await empez
 $("#terminar").onclick = terminar;
 
 // ---------- lista y detalle ----------
+let caida = false;
 async function cargar() {
   let clases;
-  try { clases = await pedir("/api/clases"); } catch (e) { return error(e.estado ? e : "Sin conexión con JARVIS."); }
+  try { clases = await pedir("/api/clases"); } catch (e) { caida = true; return error(e.estado ? e : "Sin conexión con JARVIS."); }
+  if (caida) { caida = false; error(); } // ya volvió: el aviso no se queda puesto
   clases = clases.filter((c) => !(g && c.id === g.id));
   $("#vacio").hidden = clases.length > 0;
   $("#lista").replaceChildren(...clases.map((c) => {

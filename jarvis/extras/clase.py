@@ -38,6 +38,7 @@ _ident = re.compile(r"^[0-9]{8}-[0-9a-f]{6}$")
 _transcribiendo: dict[str, asyncio.Lock] = {}
 _terminando: dict[str, asyncio.Lock] = {}
 _grabador = None
+_json = threading.Lock()  # Windows no deja reemplazar un archivo que otro hilo está leyendo: se perdía el cambio
 
 
 # ---------- guardar ----------
@@ -45,7 +46,9 @@ def leer(ident: str) -> dict | None:
     if not _ident.match(ident or ""):
         return None
     try:
-        return json.loads((CARPETA / f"{ident}.json").read_text(encoding="utf-8"))
+        with _json:
+            texto = (CARPETA / f"{ident}.json").read_text(encoding="utf-8")
+        return json.loads(texto)
     except (OSError, ValueError):
         return None
 
@@ -53,8 +56,15 @@ def leer(ident: str) -> dict | None:
 def _guardar(c: dict):
     CARPETA.mkdir(parents=True, exist_ok=True)
     tmp = CARPETA / f"{c['id']}.tmp"
-    tmp.write_text(json.dumps(c, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, CARPETA / f"{c['id']}.json")
+    with _json:
+        tmp.write_text(json.dumps(c, ensure_ascii=False), encoding="utf-8")
+        for queda in range(20, -1, -1):
+            try:
+                return os.replace(tmp, CARPETA / f"{c['id']}.json")
+            except PermissionError:  # el respaldo o el antivirus lo tienen abierto un momento
+                if not queda:
+                    raise
+                time.sleep(0.05)
 
 
 def _existe(ident: str) -> bool:
@@ -74,8 +84,9 @@ def todas() -> list[dict]:
 async def borrar(ident: str):
     from . import apuntes as mis_apuntes
 
-    for f in CARPETA.glob(f"{ident}[._]*"):
-        f.unlink(missing_ok=True)
+    with _json:
+        for f in CARPETA.glob(f"{ident}[._]*"):
+            f.unlink(missing_ok=True)
     await asyncio.to_thread(lambda: mis_apuntes.sacar([d["id"] for d in mis_apuntes.documentos() if d["nombre"] == f"{ident}.md"]))
 
 
@@ -182,8 +193,8 @@ async def ponerse_al_dia(ident: str) -> bool:
 def _objeto(texto: str) -> dict:
     m = re.search(r"\{.*\}", texto or "", re.S)
     crudo = m[0] if m else "{}"
-    # segundo intento: las fórmulas traen barras sin escapar (\sum, \frac)
-    for intento in (crudo, re.sub(r'\\(?:["\\/n]|u[0-9a-fA-F]{4}|[bfrt](?![a-zA-Z]))|\\', lambda b: b[0] if len(b[0]) > 1 else "\\\\", crudo)):
+    # primero con las barras de las fórmulas escapadas: \sum no se deja leer, pero \frac y \times sí, y salen dañadas
+    for intento in (re.sub(r'\\(?:["\\/n]|u[0-9a-fA-F]{4}|[bfrt](?![a-zA-Z]))|\\', lambda b: b[0] if len(b[0]) > 1 else "\\\\", crudo), crudo):
         try:
             d = json.loads(intento)
             return d if isinstance(d, dict) else {}
@@ -431,10 +442,12 @@ async def terminar_pc() -> str:
     if not g:
         return "No estoy grabando ninguna clase."
     async with _turno(g.ident):  # nadie saca los apuntes hasta que el último trozo esté en disco
-        _cambiar(g.ident, estado="procesando", fin=time.time(), proximo=time.time() + 600)
         g.cerrar()
-        await asyncio.to_thread(g.soltar, True)
-    _quitar_reloj(g.reloj)
+        try:
+            _quitar_reloj(g.reloj)  # antes de esperar al disco: si JARVIS se cierra ahí, no queda un «Grabando» para siempre
+            _cambiar(g.ident, estado="procesando", fin=time.time(), proximo=time.time() + 600)
+        finally:
+            await asyncio.to_thread(g.soltar, True)
     _de_fondo(terminar(g.ident))
     return "Listo, dejé de grabar. Te aviso cuando estén los apuntes."
 
@@ -482,11 +495,12 @@ async def _revisar():
 
 async def _sin_microfono(g: Grabador):
     global _grabador
+    antes = g.probado
     try:
         g.abrir()
     except Exception as e:  # noqa: BLE001
         log.warning("el micrófono no vuelve: %s", e)
-    if time.time() - g.oido > 60 and _grabador is g:
+    if antes > g.oido and time.time() - g.oido > 60 and _grabador is g:  # si el PC estuvo suspendido, primero se prueba a abrirlo
         materia = (leer(g.ident) or {}).get("materia")
         await terminar_pc()
         await _decir(g.ident, f"Se cortó el micrófono del PC y dejé de grabar {materia or 'la clase'}: saco los apuntes de lo que alcancé a grabar.", forzar=True)

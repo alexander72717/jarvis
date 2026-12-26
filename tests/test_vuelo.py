@@ -2,6 +2,7 @@
 import asyncio
 import math
 import os
+import re
 import tempfile
 import time
 from pathlib import Path
@@ -127,6 +128,29 @@ for reloj in (lambda k: k, lambda k: k * 1000, lambda k: k * 10 + .5 * (k % 2)):
     assert "no es claro cuál es" in informe(subida("tiempo", reloj)) and "No le encontré" not in informe(subida("tiempo", reloj))
 dice = informe(subida(quitar=(12.5, 16.2)))  # lo más alto que quedó es la primera muestra después del hueco, o la última de antes
 assert "el apogeo real pudo ser mayor" in dice and "el apogeo real pudo ser mayor" in informe(subida(quitar=(11, 14.8))) and "pudo ser mayor" not in informe(subida(quitar=(20, 22))), dice
+
+
+def barometro(deja):
+    """subida() con más datos por fila; `deja(k, p, antes)` es lo que el barómetro alcanza a escribir."""
+    filas, antes = ["t_ms,ax,p_hPa"], ""
+    for k, x in enumerate(subida().splitlines()[1:]):
+        antes = deja(k, x.split(",")[1], antes)
+        filas.append(f"{k * 10},{k % 7},{antes}")
+    return "\n".join(filas) + "\n"
+
+
+# el barómetro se calla (casillas vacías) o repite la última lectura mientras las filas siguen llegando: el apogeo es a los 14 s
+for deja in (lambda k, p, _: "" if 900 < k < 1900 else p, lambda k, p, a: a if 1000 < k < 1700 else p, lambda k, p, _: "" if k > 800 else p, lambda k, p, a: a if k > 800 else p):
+    dice = informe(barometro(deja))
+    assert re.search(r"se quedó mudo \d+\.\d s desde", dice) and "no quedó medido" in dice and "No le encontré" not in dice, dice
+assert None in v.revisar(barometro(lambda k, p, _: "" if 900 < k < 1900 else p))["serie"]["alt"], "la gráfica no rellena"
+dice = informe(barometro(lambda k, p, _: "1013.2"))
+assert "siempre el mismo valor" in dice and "No subió" not in dice, dice
+for deja in (lambda k, p, _: "" if k % 50 else p, lambda k, p, a: a if k % 50 else p, lambda k, p, _: f"{float(p):.1f}"):  # solo es más lento, o tiene menos decimales
+    assert "quedó mudo" not in informe(barometro(deja)), informe(barometro(deja))
+assert "quedó mudo" not in informe(subida(quitar=(12, 17))), "un hueco ya se cuenta como hueco"
+dice = informe(barometro(lambda k, p, _: p if k < 40 else ""))
+assert "Sin datos en casi todo el archivo: p_hPa" in dice and "ningún dato" not in dice, dice
 print("✓ encuentra huecos, pérdidas, reinicios y sensores mudos o pegados, y no se inventa nada")
 
 (TMP / "vuelo001.csv").write_text(registro(), encoding="utf-8")

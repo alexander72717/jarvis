@@ -220,7 +220,7 @@ def rango_de(texto: str | None, hoy: date | None = None) -> tuple[date, date, st
     un = rf"(?:el )?(\d{{1,2}})(?: de ({'|'.join(MESES)}))?(?: del? (\d{{4}}))?"
     try:
         # de una fecha a otra, o desde una hasta hoy: antes que los días sueltos, que se quedarían con uno solo
-        if m := re.fullmatch(r"(.*\bdesde |del? |entre )?(.+?)(?: (hasta|al?|y|-) |/)(.+)|.*\bdesde (.+)|hasta .+", t):
+        if m := re.fullmatch(r"(.*\bdesde |(?:la semana )?del? |los dias |entre )?(.+?)(?: (hasta|al?|y|-) |/)(.+)|.*\bdesde (.+)|hasta .+", t):
             a, b = re.fullmatch(un, m[2] or ""), re.match(un + r"\b(?!-)", m[4] or "")
             if a and b and (a[2] or b[2]):  # «del 1 al 15 de noviembre»: a cada una le puede faltar el mes o el año de la otra
                 mes_a, mes_b = a[2] or b[2], b[2] or a[2]

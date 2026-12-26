@@ -127,6 +127,44 @@ def main():
     assert "Nota del dron" in otras["dron"] and "Nota del dron" not in otras["dron grande"] and "Decisión" not in otras["robot sumo grande"]
     print("✓ lo anotado a mano entra en su día, aunque la bitácora ya estuviera hecha, y no se cuela en otro proyecto")
 
+    # lo dicho con el nombre completo sale en la bitácora de nombre corto, hasta que tenga la suya
+    b.anotar("Lijé las alas", "avión de papel", date(2026, 11, 12))
+    corta = corre(b.armar("avión", RANGO))
+    assert "Lijé" in str(corta["dias"])
+    corre(b.armar("avión de papel", RANGO))
+    assert "Lijé" not in str(b.leer(corta["id"])["dias"])
+
+    # la misma carpeta escrita de otra forma no borra lo de antes
+    if os.name == "nt":
+        poner(raiz / "Cohete" / "a.txt", "2026-11-05T10:00")
+        buscar_carpeta, b._carpeta = b._carpeta, lambda _p, dicha="": Path(dicha)
+        corre(b.armar("cohete", RANGO, str(raiz / "Cohete")))
+        poner(raiz / "Cohete" / "a.txt", "2026-11-09T10:00")
+        assert [d["fecha"] for d in corre(b.armar("cohete", RANGO, str(raiz / "Cohete").lower()))["dias"]] == ["2026-11-05", "2026-11-09"]
+        b._carpeta = buscar_carpeta
+
+    # alguien lo tiene abierto al guardar o al leer: se reintenta; y si no se puede leer, no se escribe encima
+    reemplazar, leer_texto, fallos = os.replace, Path.read_text, [2, 2]
+
+    def ocupado(cual, hacer):
+        def f(*a, **k):
+            fallos[cual] -= 1
+            if fallos[cual] >= 0:
+                raise PermissionError("abierto")
+            return hacer(*a, **k)
+        return f
+    os.replace, Path.read_text = ocupado(0, reemplazar), ocupado(1, leer_texto)
+    try:
+        assert "Anotado" in b.anotar("Pegué el ala", "avión de papel", date(2026, 11, 13)) and max(fallos) < 0
+    finally:
+        os.replace, Path.read_text = reemplazar, leer_texto
+    apuntes = b._json("a_mano").read_text(encoding="utf-8")
+    assert "Lijé" in apuntes and "Pegué" in apuntes
+    b._json("a_mano").write_text(apuntes[:-5], encoding="utf-8")
+    assert "No anoté" in b.anotar("otra cosa", "avión") and b._json("a_mano").read_text(encoding="utf-8") == apuntes[:-5]
+    b._json("a_mano").write_text(apuntes, encoding="utf-8")
+    print("✓ un archivo ocupado o dañado no pierde los apuntes")
+
     datos = b.docx(b.leer(una["id"]) | {"proyecto": "Robot <&> \x00 ñ 🤖"})
     with zipfile.ZipFile(io.BytesIO(datos)) as z:
         assert z.testzip() is None

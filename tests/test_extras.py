@@ -10,10 +10,11 @@ from jarvis import memoria
 
 memoria.RUTA = Path(tempfile.mkdtemp()) / "m.db"  # antes de crear nada: jamás la memoria real
 
-from jarvis import candado, extras, herramientas, registro  # noqa: E402
+from jarvis import analisis, candado, extras, herramientas, registro  # noqa: E402
 from jarvis.agente import Agente  # noqa: E402
 
 registro.ARCHIVO = memoria.RUTA.with_name("acciones.jsonl")
+analisis.CARPETA, analisis.ACTIVO = memoria.RUTA.with_name("tableros"), memoria.RUTA.with_name("activo.json")  # «saca analíticas» crea un tablero
 
 
 class RouterFalso:
@@ -81,6 +82,27 @@ async def main():
     assert not candado.pide_permiso("abrir", {"objetivo": "https://www.youtube.com/"}, "", leido)
     for ruta in ("C:\\Descargas\\factura.exe", "\\\\203.0.113.7\\x\\informe", "%TEMP%", "~", "factura.exe"):
         assert candado.pide_permiso("abrir", {"objetivo": ruta}, "abre lo que dice ahí", leido) and not candado.pide_permiso("abrir", {"objetivo": ruta}, f"abre {ruta}", leido), ruta
+    assert candado.pide_permiso("abrir", {"objetivo": "https://a.example/x"}, "", "entra a http://[ip-de-tu-placa]:80/ y listo"), "un enlace mal escrito no tumba la respuesta"
+    for url in ("https://[::1", "https://calle10-tel300@malo.example/", "https://malo.example:3001234/"):
+        assert candado.pide_permiso("leer_web", {"url": url}, "", "http://[x"), url
+    # lo normal no pregunta: una dirección dictada sin https, una carpeta de este PC, ver sus documentos
+    for objetivo, dicho in (("https://www.github.com/yo/Robot", "abre github.com/yo/robot"), ("https://www.tienda.com.co", "abre la tienda"), (str(Path(tempfile.gettempdir())), "abre los temporales")):
+        assert not candado.pide_permiso("abrir", {"objetivo": objetivo}, dicho, leido), objetivo
+    documentos = herramientas.HERRAMIENTAS["apuntes_documentos"]
+    assert not candado.pide_permiso("apuntes_documentos", {}, "", leido, documentos) and candado.pide_permiso("apuntes_documentos", {"quitar": "x"}, "", leido, documentos)
+    for nombre, frase, args in (("recordar", "recuerda que vuelo a las 5", {}), ("recordar", "anótalo", {}), ("olvidar", "bórralo", {}), ("cancelar_recordatorio", "cancela el recordatorio 3", {}),
+                                ("calendario_quitar", "cancélame la cita del martes", {}), ("cerrar", "cierra Spotify", {}), ("avisarme_cuando", "avísame cuando termine la descarga", {}),
+                                ("inventario_cambiar", "me llegaron 4 servos", {}), ("inventario_cambiar", "gasté un servo", {}), ("clase_grabar", "termina la clase", {}), ("placa_vigilar", "vigila la placa", {}),
+                                ("abrir", "busca gatos en YouTube", {"objetivo": "https://www.youtube.com/results?search_query=gatos"}), ("abrir", "abre youtube", {"objetivo": "youtube.com"})):
+        assert candado.encargo(nombre, args, frase), (nombre, frase)
+    for nombre, frase, args in (("olvidar", "recuerda que vuelo a las 5", {}), ("recordar", "¿recuerdas qué decía?", {}), ("cerrar", "gracias", {}), ("programar_tarea", "todos los días", {}), ("inventario_cambiar", "", {}),
+                                ("abrir", "¿cuánto pan sale?", {"objetivo": "https://pan.example/?d=1"}), ("abrir", "abre youtube", {"objetivo": "https://x@youtube.com/"}), ("abrir", "abre factura", {"objetivo": "factura.exe"})):
+        assert not candado.encargo(nombre, args, frase), (nombre, frase)
+    pedidos, hechas = await turno([("", [olvida]), fin], "recuerda que me gusta el pan")
+    assert pedidos == ["olvidar"] and not hechas, "pedir que recuerde no autoriza a borrar"
+    await turno([fin], "saca analíticas")
+    assert analisis.activo(), "el atajo corre sin la IA"
+    analisis.activar(None)
     for nombre in ("clase_grabar", "apuntes_documentos", "tiempo_ajustar", "inventario_cambiar", "placa_vigilar"):
         assert herramientas.HERRAMIENTAS[nombre]["delicada"], nombre
     print("✓ lo ajeno no puede borrar ni sacar datos sin permiso")

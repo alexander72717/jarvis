@@ -128,7 +128,8 @@ async function deshacer(id) {
 
 function pintarPropuesto(cuerpo) {
   const quietos = Object.entries(plan.quietos).map(([por, n]) => `${n} ${por}`);
-  if (plan.sin_nombrar) quietos.push(`${plan.sin_nombrar} escaneos quedan con su nombre de antes; para ponerles título toca «${plan.carpeta}» otra vez (su texto va a la IA)`);
+  const leidos = plan.items.some((i) => i.nombre !== i.origen);  // los leo por tandas: repetir sin aplicar leería los mismos
+  if (plan.sin_nombrar) quietos.push(`${plan.sin_nombrar} escaneos quedan con su nombre de antes; para ponerles título ${leidos ? "desmárcalos, aplica y" : ""} toca «${plan.carpeta}» otra vez (su texto va a la IA)`);
   if (quietos.length) cuerpo.append(crear("p", "tenue", "No toco: " + quietos.join(", ") + "."));
   if (!plan.items.length) { cuerpo.append(crear("p", "vacio", `En ${plan.carpeta} no hay nada suelto que ordenar.`)); return; }
   const grupos = new Map();

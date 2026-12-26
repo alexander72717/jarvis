@@ -220,7 +220,8 @@ def revisar(texto: str) -> dict:
             elif len(buenos) < len(x) * .95 and not re.search(r"p_?hpa|pres|alt|temp", c, re.I):  # el barómetro va más lento que el resto
                 problemas.append(f"«{c}» falta en el {1 - len(buenos) / len(x):.0%} de las filas.")
     if vacias:
-        problemas.append(f"Sin ningún dato: {', '.join(vacias)}.")
+        nada = not np.isfinite(m[:, [cab.index(c) for c in vacias]]).any()
+        problemas.append(f"{'Sin ningún dato' if nada else 'Sin datos en casi todo el archivo'}: {', '.join(vacias)}.")
     if pegadas:
         problemas.append(f"Siempre el mismo valor (sensor pegado o desconectado): {', '.join(pegadas)}.")
     # aceleración total de cada sensor
@@ -263,15 +264,35 @@ def revisar(texto: str) -> dict:
             limpias = np.median(np.lib.stride_tricks.sliding_window_view(np.pad(lecturas, 2, "reflect"), 5), axis=1)
             if malas := int((abs(lecturas - limpias) > 30).sum()):
                 problemas.append(f"El barómetro dio {malas} lectura{'s' if malas > 1 else ''} que no cuadra{'n' if malas > 1 else ''} con las vecinas: no la{'s' if malas > 1 else ''} conté para la altura.")
-            alt = limpias[np.cumsum(nueva) - 1]
+            cruda, alt = alt, limpias[np.cumsum(nueva) - 1]
+            # el barómetro se quedó mudo aunque las filas siguieran llegando; lo que dura un hueco no cuenta, que ya se dijo
+            corre = t - np.r_[0, np.cumsum(np.where(saltos > max(paso * 4, .02), saltos, 0))]
+            cb, bordes = corre[hay], np.r_[t[0], tb, t[-1]]
+            pausas = np.diff(np.r_[corre[0], cb, corre[-1]])
+            larga = pausas > max(1, 5 * float(np.median(np.diff(cb))))
+            mudos = [(bordes[k], bordes[k + 1], pausas[k]) for k in np.flatnonzero(larga)]
+            # o repitiendo la última lectura: en el aire no se queda quieto 2 s, y del suelo no salta 30 m de una lectura a otra
+            ini = np.flatnonzero(nueva | larga[:-1])
+            fin = np.r_[ini[1:] - 1, len(pb) - 1]
+            rara = (cruda[ini] >= 10) | np.r_[abs(np.diff(cruda[ini])) > 30, False]
+            mudos += [(tb[ini[k]], tb[fin[k]], cb[fin[k]] - cb[ini[k]]) for k in np.flatnonzero((cb[fin] - cb[ini] > 2) & rara)]
+            if mudos:
+                desde, _, largo = max(mudos, key=lambda x: x[2])
+                problemas.append(f"El barómetro se quedó mudo {f'{len(mudos)} veces, la más larga de ' if len(mudos) > 1 else ''}{_dt(float(largo))} desde los {_dt(float(desde - t[0]))}, aunque las filas seguían llegando. "
+                                 "Si subió más en ese rato, no quedó medido.")
+            elif len(lecturas) == 1 and len(pb) > 200:
+                problemas.append("El barómetro dio siempre el mismo valor: puede estar pegado.")
             i = int(alt.argmax())
             resumen.append(f"Altura máxima medida por el barómetro: {alt[i]:.0f} m a los {_dt(float(tb[i] - t[0]))}{' del tramo que revisé' if reinicios else ''}, contando desde el primer segundo del archivo." if alt[i] >= 10
-                           else "El barómetro no pasó de 10 m en el tramo que revisé; del resto no puedo decirlo." if reinicios else "No subió: el barómetro no pasó de 10 m.")
+                           else "El barómetro no pasó de 10 m en el tramo que revisé; del resto no puedo decirlo." if reinicios
+                           else "El barómetro no pasó de 10 m en lo que alcanzó a medir." if mudos or len(lecturas) == 1 else "No subió: el barómetro no pasó de 10 m.")
             if alt[i] >= 10 and ((t[huecos] - 2 < tb[i]) & (tb[i] < t[huecos + 1] + 2)).any():
                 problemas.append("Hay un hueco pegado a la altura máxima: el apogeo real pudo ser mayor.")
             elif alt[i] >= 10 and (a and tb[i] < t[0] + 2 or b < len(entero) and tb[i] > t[-1] - 2):
                 problemas.append("La placa se reinició cerca de la altura máxima: el apogeo real pudo ser mayor.")
             serie["alt"] = np.interp(t, tb, alt)
+            for desde, hasta, _ in mudos:
+                serie["alt"][(t > desde) & (t < hasta)] = math.nan  # en la gráfica tampoco se rellena
     if not problemas:
         resumen.append("No le encontré huecos, pérdidas ni sensores mudos.")
     # para la gráfica: 500 cubetas con su máximo, así no desaparece un pico corto

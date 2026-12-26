@@ -146,6 +146,7 @@ def main():
     dicho[0] = "hazlo formal"
     oir(c.oido, (VOZ, 1), (NADA, 1.3))
     hasta(lambda: len(escrito) == 2 and c.estado == "espera", "la orden de cambiar lo seleccionado")
+    assert isinstance(escrito[0][1].pop("ventana"), int), "el programa que estaba delante al terminar de hablar"
     assert escrito == [("/api/escribir", {"texto": "nos vemos mañana en el laboratorio"}), ("/api/editar", {"orden": "hazlo formal"})] and len(enviados) == 4
     c.evento({"type": "dictar", "para": "editar"})
     oir(c.oido, (NADA, 7.5))
@@ -160,6 +161,20 @@ def main():
     oir(c.oido, (VOZ, 1), (NADA, 1.3))
     hasta(lambda: len(escrito) == 3 and c.estado == "espera", "la orden dicha tras la tecla")
     assert escrito[2] == ("/api/editar", {"orden": "más corto"}) and len(enviados) == 4
+    c.empezar_mic(espera=6)
+    oir(c.oido, (VOZ, 1), (NADA, 1.3))  # terminó la frase justo cuando se pulsa la tecla
+    c.evento({"type": "dictar"})
+    for _ in range(10):
+        raiz.update()
+        time.sleep(0.01)
+    assert c.dictando == "escribir" and c.oido.modo == "grabando", "lo que quedaba de antes no se lleva el dictado"
+    c.evento({"type": "dictar"})
+    hasta(lambda: len(escrito) == 4 and c.estado == "espera", "el dictado de después")
+    c.silencio, bien = True, o.Microfono.abrir
+    o.Microfono.abrir = lambda mic: False
+    c.empezar_mic(espera=6)
+    assert not c.silencio and c.estado == "espera", "sin micrófono, la música vuelve"
+    o.Microfono.abrir = bien
     print("✓ dictar y cambiar texto van al programa, no a JARVIS")
 
     bloqueada["si"] = True

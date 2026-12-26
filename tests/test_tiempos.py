@@ -76,6 +76,19 @@ def main():
     usar(accion="iniciar", tipo="cronometro")
     assert usar(accion="cancelar", tipo="cuenta") == "Cancelado: Temporizador «pasta»." and [x["tipo"] for x in t.lista()] == ["cronometro"]
     usar(accion="cancelar")
+    usar(accion="iniciar", minutos=10, nombre="pasta")
+    usar(accion="pausar")
+    usar(accion="iniciar", minutos=20, nombre="horno")
+    assert usar(accion="saltar") != "Siguiente fase.", "sin pomodoro no hay fase que saltar"
+    assert "«pasta»" in usar(accion="seguir") and not t.lista()[0]["pausado"], "sigue el que está en pausa"
+    usar(accion="iniciar", tipo="pomodoro")
+    assert usar(accion="saltar") == "Siguiente fase." and t.vencer()[0].startswith("Ronda 1")
+    t.lista().clear()
+    usar(accion="iniciar", minutos=10, nombre="pasta")
+    usar(accion="pausar")
+    usar(accion="iniciar", tipo="cronometro")
+    assert "«pasta»: faltan 15 minutos" in usar(accion="sumar", minutos=5), "al cronómetro no se le suma"
+    t.lista().clear()
     print("✓ con varios a la vez, toca el que se pidió y dice cuál fue")
 
     usar(accion="iniciar", minutos=1, nombre="huevo")
@@ -87,6 +100,7 @@ def main():
     t.log.disabled = True
     try:
         assert t.vencer(time.time() + 61) == ["Terminó el tiempo de huevo."], "suena aunque no se pueda guardar"
+        assert usar(accion="iniciar", tipo="cronometro") == "Cronómetro en marcha." and "Cancelado" in usar(accion="cancelar") and not t.lista()
     finally:
         t.os.replace, t.log.disabled = reemplazar, False
     print("✓ la alarma suena aunque el archivo esté ocupado")

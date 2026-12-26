@@ -551,7 +551,7 @@ class Conversacion:
                 self.escribir("No te entendí.", "nota")
                 self.poner("espera")
             elif ev["dictado"]:  # Win+Shift+K o E: va al programa donde estás, no se le pregunta a JARVIS
-                threading.Thread(target=self._al_programa, args=(ev["dictado"], ev["texto"]), daemon=True).start()
+                threading.Thread(target=self._al_programa, args=(ev["dictado"], ev["texto"], ev["ventana"]), daemon=True).start()
             else:
                 self.enviar(ev["texto"])
                 self.por_voz = True
@@ -890,10 +890,10 @@ class Conversacion:
             self.abrir()
             self.empezar_mic()
 
-    def _al_programa(self, para: str, texto: str):
+    def _al_programa(self, para: str, texto: str, ventana: int = 0):
         nota = ""
         try:
-            nota = json.loads(self.pedir(*(("/api/editar", {"orden": texto}) if para == "editar" else ("/api/escribir", {"texto": texto})), espera=60)).get("nota", "")
+            nota = json.loads(self.pedir(*(("/api/editar", {"orden": texto}) if para == "editar" else ("/api/escribir", {"texto": texto, "ventana": ventana})), espera=60)).get("nota", "")
         except (OSError, ValueError):
             nota = "No pude escribirlo. Lo que dijiste: " + texto
         self.entrada_q.put({"type": "_escrito", "nota": nota})
@@ -925,6 +925,8 @@ class Conversacion:
         return self.mic.ajustar() or not si
 
     def _del_oido(self, que: str, audio: bytes | None):
+        if que in ("orden", "nada") and self.mic.grabando:  # era de la grabación anterior: en ese instante se pulsó la tecla de dictar
+            return
         if que in ("nombre", "interrumpe"):
             if pantalla_bloqueada():  # no atiende a cualquiera
                 self.mic.terminar()
@@ -992,6 +994,9 @@ class Conversacion:
         if not self.mic.empezar(espera, solo):
             self.escribir("No pude usar el micrófono.", "nota")
             self.dictando = False
+            self._dejar_de_oir()
+            self.poner("espera")
+            self._silenciar(False)  # si no, la música que esperaba se quedaba en pausa
             return
         self._oyendo()
         if self._tope:  # el de la grabación anterior cortaría esta
@@ -1007,6 +1012,10 @@ class Conversacion:
         self.poner("pensando")
         dictado, self.dictando = self.dictando, False
         seguida, self.seguida = self.seguida, False
+        ventana, dueno = user32.GetForegroundWindow(), wintypes.DWORD()
+        user32.GetWindowThreadProcessId(ventana, ctypes.byref(dueno))
+        if dueno.value == os.getpid():  # paró con el botón de JARVIS: el programa es el que tenga delante después
+            ventana = 0
 
         def transcribir():
             texto = ""
@@ -1017,7 +1026,7 @@ class Conversacion:
                 texto = json.loads(self.pedir("/api/stt", crudo=cuerpo, tipo=f"multipart/form-data; boundary={frontera}")).get("texto", "")
             except (OSError, ValueError):
                 pass
-            self.entrada_q.put({"type": "_transcrito", "texto": texto.strip(), "dictado": dictado, "seguida": seguida})
+            self.entrada_q.put({"type": "_transcrito", "texto": texto.strip(), "dictado": dictado, "seguida": seguida, "ventana": ventana})
         threading.Thread(target=transcribir, daemon=True).start()
         self._silenciar(False)
 

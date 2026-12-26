@@ -68,6 +68,7 @@ def main():
              "del 28 de diciembre al 3 de enero": ("2025-12-28", "2026-01-04"), "del 1 al 30 de noviembre": ("2026-11-01", "2026-12-01"),
              "desde el 10 de noviembre": ("2026-11-10", "2026-11-19"), "desde octubre": ("2026-10-01", "2026-11-19"),
              "del 3 de noviembre hasta ayer": ("2026-11-03", "2026-11-18"), "de septiembre a octubre": ("2026-09-01", "2026-11-01"),
+             "la semana del 3 al 9 de noviembre": ("2026-11-03", "2026-11-10"), "los días 3 y 4 de noviembre": ("2026-11-03", "2026-11-05"),
              "3 de noviembre de 2025": ("2025-11-03", "2025-11-04"), "3 de noviembre del 2025": ("2025-11-03", "2025-11-04"),
              "el 3 de noviembre a las 5 de la tarde": ("2026-11-03", "2026-11-04")}
     for texto, (a, b) in casos.items():

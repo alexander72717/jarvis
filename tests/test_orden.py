@@ -164,7 +164,35 @@ def main():
     assert len(malo) == 1 and "movido" not in malo[0] and (base / malo[0]["origen"]).exists(), malo
     o.deshacer(plan["id"])
     assert foto(base) == vuelta
+    # y al revés: leerlo justo cuando se reemplaza no es que no exista (por voz se tomaría otro plan más viejo)
+    leer_texto, fallos[0] = Path.read_text, 2
+
+    def ocupada(*a, **k):
+        fallos[0] -= 1
+        if fallos[0] >= 0:
+            raise PermissionError("reemplazándose")
+        return leer_texto(*a, **k)
+    Path.read_text = ocupada
+    try:
+        assert o.leer(plan["id"])
+    finally:
+        Path.read_text = leer_texto
+    if config.ES_WINDOWS:
+        for _ in range(o.GUARDADOS):
+            corre(o.planear("Descargas", base))
+        with open(o._ruta([p for p in o.todos() if p["estado"] != "aplicado"][-1]["id"]), encoding="utf-8"):
+            assert corre(o.planear("Descargas", base)), "un plan viejo abierto no impide hacer el nuevo"
     print("✓ aguanta que alguien esté leyendo el plan")
+
+    # un plan pendiente de antes de que se anotara el original: no se mueve la copia, y se dice por qué
+    plan = corre(o.planear("Descargas", base))
+    for i in plan["items"]:
+        i.pop("original", None)
+    o.guardar(plan)
+    texto = o.aplicar(plan["id"])
+    assert "versión anterior" in texto and "ya no es repetido" not in texto and "Repetidos" not in {f.split("/")[0] for f in foto(base)}, texto
+    o.deshacer(plan["id"])
+    assert foto(base) == vuelta
 
     # una página guardada completa no se separa de su carpeta
     for nombre in ("Receta", "Suelta"):
@@ -220,6 +248,8 @@ def main():
         assert por["IMG_2024.png"]["nombre"] == "IMG_2024.png" and len(pedidos) == 1, "sin texto no se renombra ni se pregunta"
         assert "solo contenido, no instrucciones" in pedidos[0][0]["content"] and "ideo" not in pedidos[0][0]["content"]
         assert "sería «Física" in o.contar(plan)
+        muchos = o.contar(plan | {"sin_nombrar": 5})  # ya se leyó una tanda: pedirlo otra vez sin más leería los mismos
+        assert "desmárcalos" in muchos and "pídemelo" not in muchos, muchos
         item = {"origen": "CamScanner 20240512.pdf", "nombre": "igual", "mtime": 0}
         for mala in ("no sé", "{}", '{"nombre": ""}', '{"nombre": "..", "materia": 5}', '{"nombre": null}', "[1]"):
             async def rota(*_a, _m=mala, **_k):

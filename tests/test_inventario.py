@@ -33,6 +33,13 @@ assert corre(inv.inventario_buscar(uso, "caja 1")).count("Tornillos") == 2 and "
 assert "¿Cuál?" in di("gastar", "tornillos", 5) and "45, en caja 1" in di("gastar", "tornillos m3x10", 5)
 assert "solo hay 6" in di("gastar", "servo", 10) and "5, en caja 2" in di("gastar", "servo") and "en estante" in di("mover", "esp32", lugar="estante")
 assert ": 7" in di("dejar_en", "servo", 7) and "No cambié nada" in di("dejar_en", "servo") and "No cambié nada" in di("dejar_en", "servo", -3) and "No cambié nada" in di("agregar", "  ")
+# solo cuenta el nombre: ni el lugar, ni la nota, ni una palabra de más adelante
+inv.agregar("arandelas", 30, "caja de drones", "para el chasis"), inv.agregar("cable para lipo", 3)
+for cual in ("drones", "chasis"):
+    assert all("no está en el inventario" in di(a, cual, 1, "caja 5") for a in ("gastar", "mover", "dejar_en")), cual
+assert "pero sí «cable para lipo»" in di("gastar", "lipo") and "falta el nombre" in di("gastar", "los")
+assert [p["cantidad"] for p in inv.todas() if p["nombre"] in ("arandelas", "cable para lipo")] == [30, 3] and ": 2" in di("gastar", "cable")
+[inv.quitar(p["id"]) for p in inv.todas() if p["nombre"] in ("arandelas", "cable para lipo")]
 print("✓ agrega, suma, gasta, mueve y pregunta cuál si hay varios")
 
 assert inv.leer_lista("3 servos MG996R, 1 ESP32 y 20 tornillos M3x10; cable x2, protoboard, 10 mm de tubo") == \

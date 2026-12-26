@@ -57,6 +57,8 @@ def main():
         frente[0] = 8  # mientras la IA pule, cambia de programa
         return "Nos vemos mañana a las cuatro en el laboratorio."
     assert "copiado" in corre(pluma.dictar(dicho, lenta)) and len(escrito) == 1 and copiado == escrito, "no escribe en otra ventana"
+    escrito.clear()
+    assert "copiado" in corre(pluma.dictar(dicho, bien, 7)) and not escrito, "cambió de ventana mientras se transcribía"
     print("✓ el dictado solo cae donde estaba el cursor")
 
     pegado, copiado = [], []
@@ -71,6 +73,9 @@ def main():
     for texto, orden in ((None, "hazlo más corto"), ("", "hazlo más corto"), ("", "traduce este párrafo")):
         poner(texto)
         assert "No pude copiar" in corre(pluma.cambiar(orden, formal)) and len(pegado) == 1, "no inventa un texto encima del tuyo"
+    for orden in ("escribe un correo para el profe y hazlo formal", "redáctame una nota corta y tradúcelo al inglés"):
+        assert not pluma.SOBRE_ALGO.search(orden), "sin nada seleccionado, redactar algo nuevo sigue funcionando"
+    assert pluma.SOBRE_ALGO.search("haz un resumen de este texto") and pluma.SOBRE_ALGO.search("hazlo un poco más corto")
     poner("texto", ventana=99)
     assert "copiado" in corre(pluma.cambiar("x", ia("nuevo"))) and copiado == ["nuevo"] and len(pegado) == 1, "si cambiaste de ventana no escribe ahí"
     poner("texto")

@@ -884,7 +884,7 @@ async def escribir_en_pc(request: Request, datos: dict = Body(...)):
     """Dictado: escribe en el programa activo. Solo desde este PC."""
     if not _es_local(request) or not config.ES_WINDOWS:
         return JSONResponse({"ok": False}, 403)
-    return {"ok": True, "nota": await pluma.dictar(str(datos.get("texto", ""))[:4000], completar_rapido)}
+    return {"ok": True, "nota": await pluma.dictar(str(datos.get("texto", ""))[:4000], completar_rapido, datos.get("ventana") or 0)}
 
 
 @app.post("/api/editar")

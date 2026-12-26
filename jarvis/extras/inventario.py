@@ -236,13 +236,19 @@ async def inventario_cambiar(ctx, accion, nombre, cantidad=None, lugar=""):
         if accion == "agregar":
             p = agregar(nombre, cantidad, lugar)
             return f"Anotado. {describe(p)}."
-        hallados = buscar(nombre)
+        claves = _claves(nombre)
+        if not claves:
+            raise ValueError("falta el nombre")
+        # solo el nombre: «gasté un servo» no puede descontar los tornillos de la «caja de servos»
+        hallados = buscar(nombre, [{**p, "lugar": "", "nota": ""} for p in todas()])
         exacta = _la_misma(nombre, hallados)
         if not hallados:
             return f"No cambié nada: «{nombre}» no está en el inventario."
         if len(hallados) > 1 and not exacta:
             return "No cambié nada: hay varios que se parecen. ¿Cuál? " + "; ".join(p["nombre"] for p in hallados[:6])
         p = exacta or hallados[0]
+        if not exacta and _palabras(p["nombre"])[0] not in claves:  # lo que es va primero: «cable para servo» es un cable
+            return f"No cambié nada: no hay «{nombre}», pero sí «{p['nombre']}». Si es eso, dilo con ese nombre."
         if accion == "mover":
             if not _corto(lugar):
                 return "No cambié nada: ¿a dónde lo movió?"

@@ -7,6 +7,7 @@ import json
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 import wave
 from pathlib import Path
@@ -141,7 +142,7 @@ PAGINA = r"""
 const nodos = {}, nodo = () => ({ style: {}, append() {}, replaceChildren() {}, setAttribute() {}, textContent: "", value: "", hidden: false, disabled: false });
 const document = { querySelector: (s) => (nodos[s] = nodos[s] || nodo()), createElement: nodo, addEventListener() {}, hidden: true };
 const location = { search: "", hash: "" }, window = { addEventListener() {}, MediaRecorder: 1 };
-let caido = 200, tercas = 0, subidos = [], fin = 0, pistas = [], abiertos = 0;
+let sinLista = false, caido = 200, tercas = 0, subidos = [], fin = 0, pistas = [], abiertos = 0;
 const navigator = { mediaDevices: { getUserMedia: async () => { const p = { readyState: "live", muted: false, stop() { p.readyState = "ended"; } }; pistas.push(p); return { getTracks: () => [p] }; } }, wakeLock: { request: async () => ({ release() {} }) } };
 window.AudioContext = class { createAnalyser() { return { getByteTimeDomainData() {} }; } createMediaStreamSource() { return { connect() {} }; } close() {} };
 class MediaRecorder {
@@ -153,6 +154,7 @@ class MediaRecorder {
 const fetch = async (ruta) => {
   const m = /audio\/(\d+)$/.exec(ruta), termina = ruta.endsWith("/terminar");
   if (m || termina) { if (!caido) throw new TypeError("sin red"); if (caido !== 200) return { ok: false, status: caido, json: async () => { throw 1; } }; }
+  if (sinLista && ruta === "/api/clases") throw new TypeError("sin red");
   if (m) subidos.push(+m[1]);
   if (termina && tercas-- > 0) return { ok: false, status: 502, json: async () => ({}) };
   if (termina) fin++;
@@ -177,6 +179,8 @@ const dormir = (ms) => new Promise((r) => setTimeout(r, ms)), igual = (a, b, que
   pistas.at(-1).stop(); MediaRecorder.vivo.stop(); await dormir(200); igual(/Se cortó/.test(nodos["#corte"].textContent), true, "no avisa del corte");
   await terminar(); igual([fin, g], [1, null], "Terminar quedó pegado"); navigator.mediaDevices.getUserMedia = oye;
   subidos = []; await empezar(); await dormir(10); MediaRecorder.tarda = 900; const ultimo = g.n; await terminar(); igual(subidos.length >= ultimo, true, "perdió el último trozo");
+  await dormir(20); sinLista = true; await cargar(); igual(/Sin conexión/.test(nodos["#error"].textContent), true, "no avisa que no hay conexión");
+  sinLista = false; await cargar(); igual(nodos["#error"].textContent, "", "sigue diciendo que no hay conexión");
   process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });
 """
@@ -210,6 +214,7 @@ def con_texto(materia, origen="celular", **mas):
 async def terminadas():
     while clase._tareas:
         await asyncio.gather(*clase._tareas)
+        await asyncio.sleep(0)  # si ya habían terminado, gather no suelta el turno y nunca salen de la lista: se quedaba girando aquí
 
 
 async def vueltas():
@@ -242,7 +247,10 @@ async def cortes():
     v = asyncio.create_task(clase.tarea(extras.JARVIS))
     await espera(lambda: len(flujos) == 3)
     assert clase._grabador is g and g.ident == ident, "se vuelve a abrir sin perder la numeración"
-    g.oido, g.probado = time.time() - 70, 0.1
+    g.oido, g.probado = time.time() - 700, time.time() - 701  # el PC estuvo suspendido: primero se intenta abrir
+    await espera(lambda: len(flujos) == 4)
+    assert clase._grabador is g, "al despertar el PC no se da la clase por terminada sin probar el micrófono"
+    g.probado = time.time() - 60
     await espera(lambda: not clase._grabador)
     await espera(lambda: any("Se cortó el micrófono" in a for a in avisos))
     v.cancel()
@@ -255,6 +263,38 @@ async def cortes():
     clase._grabador = None
     await vueltas()
     assert not clase._grabador and not tiempos.lista() and clase.leer(ident)["estado"] == "lista" and any("cuando JARVIS se cerró" in a for a in avisos)
+
+    await clase.empezar_pc("dibujo")
+    g, soltar = clase._grabador, clase._grabador.soltar
+    g.soltar = lambda todo=False: time.sleep(0.2) or soltar(todo)
+    flujos[-1].suena(tono(1))
+    t = asyncio.create_task(clase.terminar_pc())
+    await asyncio.sleep(0.05)
+    t.cancel()  # JARVIS se cierra justo mientras termina
+    await asyncio.gather(t, return_exceptions=True)
+    assert not tiempos.lista(), "no deja en la isla un «Grabando» que ya no graba"
+    await espera(lambda: (clase.CARPETA / f"{g.ident}_0.wav").exists())
+    await vueltas()
+    assert clase.leer(g.ident)["estado"] == "lista"
+
+    leyendo = True
+
+    def lector():  # la página pidiendo la lista mientras tanto
+        while leyendo:
+            clase.leer(g.ident)
+    hilo = threading.Thread(target=lector)
+    hilo.start()
+    try:
+        for n in range(200):
+            clase._cambiar(g.ident, fin=n)
+            assert clase.leer(g.ident)["fin"] == n, "un cambio no se pierde porque otro la esté leyendo"
+    finally:
+        leyendo = False
+        hilo.join()
+    with open(clase.CARPETA / f"{g.ident}.json", "rb") as f:  # el respaldo o el antivirus
+        threading.Timer(0.2, f.close).start()
+        clase._cambiar(g.ident, fin=5)
+    assert clase.leer(g.ident)["fin"] == 5
     clase.TROZO = 4
     print("✓ si JARVIS se reinicia sigue grabando la misma clase, y si el micrófono se cae lo reabre o avisa")
 
@@ -292,6 +332,8 @@ async def reintentos():
     assert clase.leer(largo)["estado"] == "lista" and "parte 2 de 2" in clase._publica(clase.leer(largo))["nota"]
     completar.dice = None
     assert clase._objeto(r'{"puntos": ["$\sum x$ y $\frac{a}{b}$", "c\\d", "e\nf"]}') == {"puntos": [r"$\sum x$ y $\frac{a}{b}$", "c\\d", "e\nf"]}
+
+    assert clase._objeto(r'{"puntos": ["$\frac{a}{b}$ y $\times$"]}') == {"puntos": [r"$\frac{a}{b}$ y $\times$"]}, "una fórmula sola tampoco se daña"
 
     borrada = con_texto("geografía")
     suelta = asyncio.Event()

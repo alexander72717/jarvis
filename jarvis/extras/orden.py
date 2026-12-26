@@ -85,24 +85,37 @@ def _ruta(ident: str) -> Path:
     return PLANES / f"{re.sub(r'[^a-z0-9]', '', str(ident).lower())}.json"
 
 
+def _leer_json(ruta: Path):
+    """None si no existe o está dañado."""
+    for _ in range(20):
+        try:
+            return json.loads(ruta.read_text(encoding="utf-8"))
+        except PermissionError:  # lo están reemplazando en este instante: eso no es que no exista
+            time.sleep(0.05)
+        except (OSError, ValueError):
+            break
+    return None
+
+
+def _reemplazar(temporal: Path, final: Path):
+    for intento in range(20):
+        try:
+            return os.replace(temporal, final)
+        except PermissionError:  # la página lo está leyendo: Windows no deja reemplazarlo hasta que termine
+            if intento == 19:
+                raise
+            time.sleep(0.05)
+
+
 def leer(ident: str) -> dict | None:
-    try:
-        return json.loads(_ruta(ident).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
+    return _leer_json(_ruta(ident))
 
 
 def guardar(plan: dict):
     PLANES.mkdir(parents=True, exist_ok=True)
     temporal = _ruta(plan["id"]).with_suffix(".tmp")
     temporal.write_text(json.dumps(plan, ensure_ascii=False), encoding="utf-8")
-    for intento in range(20):
-        try:
-            return os.replace(temporal, _ruta(plan["id"]))
-        except PermissionError:  # la página lo está leyendo: Windows no deja reemplazarlo hasta que termine
-            if intento == 19:
-                raise
-            time.sleep(0.05)
+    _reemplazar(temporal, _ruta(plan["id"]))
 
 
 def todos() -> list[dict]:
@@ -310,7 +323,10 @@ async def planear(carpeta: str, base: Path, completar=None) -> dict:
     await asyncio.to_thread(guardar, plan)
     # los aplicados no se borran: son lo único que permite deshacer
     for viejo in [p for p in await asyncio.to_thread(todos) if p["estado"] != "aplicado"][GUARDADOS:]:
-        _ruta(viejo["id"]).unlink(missing_ok=True)
+        try:
+            _ruta(viejo["id"]).unlink(missing_ok=True)
+        except OSError:  # abierto en otro programa: se borra en el próximo plan
+            pass
     return plan
 
 
@@ -355,7 +371,7 @@ def aplicar(ident: str, elegidos: dict | None = None) -> str:
                 if (st.st_size, st.st_mtime) != (item["bytes"], item["mtime"]):
                     raise ValueError("cambió desde que hice el plan")
                 if item["id"] in solos:
-                    raise ValueError("ya no es repetido: el otro cambió o no está")
+                    raise ValueError("ya no es repetido: el otro cambió o no está" if item.get("original") else "este plan es de una versión anterior: pide otro")
                 if en_uso(origen):
                     raise ValueError("está abierto en otro programa")
                 destino = _dentro(base, tipo, nombre)
@@ -430,9 +446,11 @@ def contar(plan: dict) -> str:
         return f"En {plan['carpeta']} no hay nada suelto que ordenar."
     tipos = Counter(i["carpeta"] for i in plan["items"])
     nuevos = [i for i in plan["items"] if i["nombre"] != i["origen"]]
+    como = (f"Leo hasta {MAX_ESCANEOS} por vez: para ponerles título a esos, desmárcalos en la página, aplica y pide otro plan." if nuevos else
+            "Para ponerles título, su texto va a la IA: pídemelo o hazlo desde la página.")
     return (f"Plan para {plan['carpeta']}: {len(plan['items'])} archivos a " + ", ".join(f"{t} ({n})" for t, n in tipos.most_common()) + "."
             + (f" Le puse nombre a {len(nuevos)}: por ejemplo {nuevos[0]['origen']} sería «{nuevos[0]['nombre']}»." if nuevos else "")
-            + (f" Escaneos sin nombre: {plan['sin_nombrar']}. Para ponerles título, su texto va a la IA: pídemelo o hazlo desde la página." if plan["sin_nombrar"] else "")
+            + (f" Escaneos sin nombre: {plan['sin_nombrar']}. {como}" if plan["sin_nombrar"] else "")
             + " Todavía no he movido nada: se revisa en la página, o dice que lo aplique.")
 
 

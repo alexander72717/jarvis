@@ -4,6 +4,7 @@ import json
 import os
 import time
 import logging
+import random
 import re
 
 from pathlib import Path
@@ -430,7 +431,7 @@ class Agente:
                 await emit({"type": "herramienta", "nombre": c["name"], "args": args, "estado": "inicio"})
                 autorizada = None
                 ficha = herramientas.HERRAMIENTAS.get(c["name"])
-                encargo = not ajeno and c["name"] in candado.ENCARGOS and ORDEN_MEMORIA.search(texto)
+                encargo = not ajeno and candado.encargo(c["name"], args, texto)
                 if herramientas.es_peligrosa(c["name"]) or ((ajeno or ajeno_antes) and not encargo
                                                             and candado.pide_permiso(c["name"], args, dicho, ajeno_antes + ajeno, ficha)):
                     ok = autorizada = await confirmar(c["name"], args)

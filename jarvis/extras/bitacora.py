@@ -24,6 +24,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 
 from .. import config, extras, proyectos
 from ..herramientas import DIAS, MESES, P, herramienta
+from .orden import _leer_json, _reemplazar
 
 CARPETA = config.DATOS / "bitacora"
 CANDADO = threading.Lock()
@@ -40,17 +41,14 @@ def _json(nombre: str) -> Path:
 
 
 def _leer(nombre: str):
-    try:
-        return json.loads(_json(nombre).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
+    return _leer_json(_json(nombre))
 
 
 def _guardar(nombre: str, datos):
     CARPETA.mkdir(parents=True, exist_ok=True)
     temporal = _json(nombre).with_suffix(".tmp")
     temporal.write_text(json.dumps(datos, ensure_ascii=False, indent=1), encoding="utf-8")
-    os.replace(temporal, _json(nombre))
+    _reemplazar(temporal, _json(nombre))
 
 
 def leer(ident: str) -> dict | None:
@@ -80,6 +78,9 @@ def _entradas(proyecto: str) -> list[dict]:
     datos, armadas, c = _leer("a_mano") or {}, _armadas(), proyectos._clave(proyecto)
     # lo apuntado en «robot» a secas sale en «robot sumo» solo si no puede ser de otra bitácora
     suyas = [k for k in datos if k == c or k in c and k not in armadas and sum(k in a for a in armadas) == 1]
+    # y al revés, lo de «robot sumo» en la bitácora «robot», mientras no tenga la suya ni haya otro parecido
+    largas = [k for k in datos if c in k and k not in armadas and sum(k in a or a in k for a in armadas) == 1]
+    suyas += largas if len(largas) == 1 else []
     return [n for k in suyas for n in datos[k]["notas"]]
 
 
@@ -88,7 +89,10 @@ def anotar(texto: str, proyecto: str = "", dia: date | None = None) -> str:
     if not texto:
         return "No anoté nada: dime qué hiciste."
     with CANDADO:
-        datos = _leer("a_mano") or {}
+        datos = _leer("a_mano")
+        if datos is None and _json("a_mano").exists():  # seguir sería guardar encima de todos los apuntes
+            return "No anoté nada: el archivo de los apuntes no se deja leer (data/bitacora/a_mano.json)."
+        datos = datos or {}
         if not proyecto:  # «anota en la bitácora que…»: la última en la que se trabajó
             recientes = [(d["actualizado"], d["nombre"]) for d in datos.values()] + [(b["creado"], b["proyecto"]) for b in todas()[:1]]
             if not recientes:
@@ -262,7 +266,7 @@ async def armar(proyecto: str, rango: tuple[date, date, str], carpeta: str = "",
     previa = next((b for b in todas() if (b["proyecto"], b["desde"], b["periodo"]) == (proyecto, desde, rango[2])), {})
     donde = await asyncio.to_thread(_carpeta, proyecto, carpeta or previa.get("carpeta", ""))
     viejos, guardada = previa.get("dias", []), previa.get("carpeta", "")
-    if donde and guardada not in ("", str(donde)) and Path(guardada).is_dir():
+    if donde and guardada and Path(guardada).is_dir() and not donde.samefile(guardada):
         viejos = []  # se corrigió la carpeta: lo de la otra no era de este proyecto (si ya no existe, es que se mudó, y se conserva)
     dias = _unir(viejos, await asyncio.to_thread(reunir, proyecto, donde, desde, hasta))
     if completar and (faltan := [d for d in dias if not d["resumen"]]):
