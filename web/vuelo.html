@@ -36,10 +36,13 @@ const pedir = async (ruta, datos) => {
   catch { return { error: "Sin conexión con JARVIS." }; }
 };
 try { for (const [k, v] of Object.entries(JSON.parse(localStorage.getItem("cohete") || "{}"))) if ($("#donde")[k]) $("#donde")[k].value = v; } catch { /* sin memoria del navegador, se escribe otra vez */ }
+let turno = 0;
 async function mirar() {
+  const mio = ++turno;
   const datos = Object.fromEntries(new FormData($("#donde"))); try { localStorage.setItem("cohete", JSON.stringify(datos)); } catch { /* igual funciona */ }
   $("#dias").replaceChildren(crea("p", "tenue", "Mirando el pronóstico…"));
   const d = await pedir("/api/vuelo/ventana", datos);
+  if (mio !== turno) return;  // ya pidió otro lugar
   if (d.error) return $("#dias").replaceChildren(crea("p", "tenue", d.error));
   const ley = crea("p", "tenue leyenda", d.lugar); ley.append(crea("span", "", "bien"), crea("span", "n1", "con cuidado"), crea("span", "n2", "no"));
   $("#dias").replaceChildren(ley, ...d.dias.map((dia) => {

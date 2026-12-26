@@ -232,7 +232,9 @@ def calificar(ident: int, nota: int) -> dict | None:
         f = tarjeta(ident)
         if not f:
             return None
-        if f["vence"] >= _manana():  # ya la calificó en otra pantalla: no cuenta dos veces
+        # ya la calificó en otra pantalla: no cuenta dos veces. Las que se están aprendiendo vuelven en minutos, aunque pase la medianoche
+        aprendiendo = Card.from_json(f["fsrs"]).state != State.Review and f["vence"] < time.time() + 1800
+        if f["vence"] >= _manana() and not aprendiendo:
             return {"ok": True, "otra_vez": None}
         c = _siguiente(f["fsrs"], nota, datetime.now(timezone.utc))
         _q("UPDATE tarjetas SET fsrs=?, vence=? WHERE id=?", (c.to_json(), c.due.timestamp(), ident))
