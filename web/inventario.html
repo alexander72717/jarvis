@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#131313">
+<title>JARVIS · Inventario</title>
+<link rel="icon" href="/static/jarvis.png">
+<link rel="stylesheet" href="/static/pagina.css">
+<style>
+.pieza { display: flex; align-items: center; gap: 10px; padding: 10px 10px 10px 16px; }
+.pieza .que { flex: 1; min-width: 0; background: none; border: 0; min-height: 40px; padding: 0; display: block; text-align: left; overflow-wrap: anywhere; }
+.pieza .que:hover { background: none; }
+.pieza small { display: block; }
+.cuantos { min-width: 34px; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; }
+.poco .cuantos { color: var(--aviso); }
+.redondo { width: 40px; padding: 0; font-size: 18px; }
+label.ed { display: block; flex: 1 1 130px; color: var(--tenue); font-size: 13px; }
+.propuesta { display: flex; gap: 8px; margin-bottom: 8px; } .propuesta input[type=number], .corto { width: 84px; flex: none; }
+</style>
+</head>
+<body><main>
+<div class="fila"><h1 class="crece">Inventario</h1><a class="boton" id="taller" href="/taller">🧮 Taller</a></div>
+<input id="busca" type="search" placeholder="Buscar pieza o lugar" aria-label="Buscar" style="margin:8px 0">
+<div id="lista"></div><p class="vacio" id="vacio" hidden></p>
+<h2>Agregar</h2>
+<form class="tarjeta" id="nueva"><div class="fila"><input class="crece" name="nombre" maxlength="80" placeholder="Qué es (servo MG996R)" aria-label="Qué es" required style="flex-basis:160px"><input class="corto" name="cantidad" type="number" min="0" step="any" value="1" aria-label="Cantidad"></div>
+<div class="fila" style="margin-top:8px"><input class="crece" name="lugar" maxlength="80" placeholder="Dónde (caja 2)" aria-label="Dónde"><button class="si">Agregar</button></div></form>
+<label class="boton" style="width:100%" for="foto" tabindex="0" id="lafoto">📷 Con una foto del cajón</label><input id="foto" type="file" accept="image/*" hidden>
+<div class="tarjeta" id="propuestas" hidden style="margin-top:8px"></div>
+<h2>¿Qué me falta para un proyecto?</h2>
+<form class="tarjeta" id="proyecto"><textarea name="necesita" rows="3" placeholder="3 servos MG996R, 1 ESP32, 20 tornillos M3x10" aria-label="Lo que necesita el proyecto"></textarea>
+<div class="fila" style="margin-top:8px"><button class="si">Comparar</button><button type="button" id="comprar" hidden>Anotar lo que falta</button></div><div id="compara" aria-live="polite"></div></form>
+<p id="error" class="tenue" role="alert"></p></main>
+<script>
+"use strict";
+const $ = (s) => document.querySelector(s);
+const crea = (tag, clase, texto) => { const e = document.createElement(tag); if (clase) e.className = clase; if (texto != null) e.textContent = texto; return e; };
+if (new URLSearchParams(location.search).has("incrustado")) $("#taller").href += "?incrustado=1";
+const plano = (t) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+let piezas = [], abierta = 0;
+async function pedir(ruta, datos) {
+  $("#error").textContent = "";
+  try {
+    const r = await fetch(ruta, datos === undefined ? {} : datos instanceof FormData ? { method: "POST", body: datos } : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(datos) });
+    const d = await r.json(); if (r.ok) return d;
+    $("#error").textContent = d.error || "No se pudo.";
+  } catch { $("#error").textContent = "Sin conexión con JARVIS."; }
+  return null;
+}
+async function cargar() { const d = await pedir("/api/inventario"); if (d) { piezas = d; pintar(); } }
+async function cambia(p, datos) { const d = await pedir(`/api/inventario/${p.id}`, datos); if (d) Object.assign(p, d); await cargar(); }
+function pintar() {
+  const b = plano($("#busca").value).split(/\s+/).filter(Boolean), ven = piezas.filter((p) => b.every((x) => plano(`${p.nombre} ${p.lugar} ${p.nota}`).includes(x)));
+  $("#vacio").hidden = ven.length > 0; $("#vacio").textContent = piezas.length ? "Nada con ese nombre." : "Aún no hay nada. Agrega algo aquí abajo, o dile a JARVIS: «me llegaron 4 servos, los guardé en la caja 2».";
+  $("#lista").replaceChildren(...ven.map((p) => {
+    const c = crea("div", "tarjeta pieza" + (p.minimo && p.cantidad <= p.minimo ? " poco" : "")), que = crea("button", "que"), menos = crea("button", "redondo", "−"), mas = crea("button", "redondo", "+");
+    que.append(crea("span", "", p.nombre), crea("small", "", [p.lugar || "sin lugar", p.nota].filter(Boolean).join(" · "))); que.setAttribute("aria-expanded", abierta === p.id);
+    que.onclick = () => { abierta = abierta === p.id ? 0 : p.id; pintar(); };
+    menos.setAttribute("aria-label", `Uno menos de ${p.nombre}`); mas.setAttribute("aria-label", `Uno más de ${p.nombre}`); menos.disabled = p.cantidad <= 0;
+    menos.onclick = () => cambia(p, { cantidad: Math.max(0, p.cantidad - 1) }); mas.onclick = () => cambia(p, { cantidad: p.cantidad + 1 });
+    c.append(que, menos, crea("span", "cuantos", String(+p.cantidad.toFixed(2))), mas);
+    if (abierta !== p.id) return c;
+    const f = crea("form", "tarjeta fila"), campo = (t, k, tipo) => { const l = crea("label", "ed", t), i = crea("input"); i.name = k; i.value = p[k]; if (tipo) { i.type = tipo; i.min = 0; i.step = "any"; } else i.maxLength = k === "nota" ? 200 : 80; l.append(i); return l; };
+    const q = crea("button", "", "Quitar"); q.type = "button"; q.onclick = async () => { if (q.dataset.seguro) { abierta = 0; await cambia(p, { quitar: true }); } else { q.dataset.seguro = 1; q.textContent = "¿Seguro?"; } };
+    f.append(campo("Nombre", "nombre"), campo("Dónde", "lugar"), campo("Nota", "nota"), campo("Cantidad", "cantidad", "number"), campo("Avisar si quedan", "minimo", "number"), crea("button", "si", "Guardar"), q);
+    f.onsubmit = async (e) => { e.preventDefault(); const d = Object.fromEntries(new FormData(f)); abierta = 0; await cambia(p, d); };
+    const junto = crea("div"); junto.append(c, f); return junto;
+  }));
+}
+$("#busca").oninput = pintar;
+$("#nueva").onsubmit = async (e) => { e.preventDefault(); const f = e.target; if (await pedir("/api/inventario", { piezas: [Object.fromEntries(new FormData(f))] })) { f.nombre.value = ""; f.cantidad.value = 1; f.nombre.focus(); await cargar(); } };
+$("#lafoto").onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("#foto").click(); } };
+$("#foto").onchange = async () => {
+  const foto = $("#foto").files[0], caja = $("#propuestas"); if (!foto) return;
+  caja.hidden = false; caja.replaceChildren(crea("small", "", "Mirando la foto…"));
+  const f = new FormData(); f.append("foto", foto); const d = await pedir("/api/inventario/foto", f); $("#foto").value = "";
+  if (!d || !d.length) { caja.replaceChildren(crea("small", "", d ? "No distinguí nada con claridad. Prueba más de cerca y con luz." : "")); caja.hidden = !d; return; }
+  const filas = d.map((p) => { const l = crea("div", "propuesta"), n = crea("input"), c = crea("input"), x = crea("button", "redondo", "✕"); n.value = p.nombre; n.maxLength = 80; n.setAttribute("aria-label", "Qué es"); c.type = "number"; c.min = 0; c.step = "any"; c.value = p.cantidad; c.setAttribute("aria-label", "Cantidad"); x.setAttribute("aria-label", "No agregar"); x.onclick = () => l.remove(); l.append(n, c, x); return l; });
+  const lugar = crea("input", "crece"); lugar.placeholder = "Dónde están (caja 2)"; lugar.setAttribute("aria-label", "Dónde están");
+  const si = crea("button", "si", "Agregar todo"), pie = crea("div", "fila"); pie.append(lugar, si);
+  si.onclick = async () => { const p = [...caja.querySelectorAll(".propuesta")].map((l) => ({ nombre: l.children[0].value, cantidad: l.children[1].value, lugar: lugar.value })); if (p.length && await pedir("/api/inventario", { piezas: p })) { caja.hidden = true; await cargar(); } };
+  caja.replaceChildren(crea("small", "", "Revisa antes de agregar: puede confundirse."), ...filas, pie);
+};
+async function comparar(guardar) {
+  const d = await pedir("/api/inventario/falta", { necesita: $("#proyecto textarea").value, guardar }); if (!d) return;
+  $("#compara").replaceChildren(...(d.tiene.length ? [crea("p", "", "Tienes: " + d.tiene.join("; "))] : []), crea("p", "", d.falta.length ? "Falta: " + d.falta.join(", ") : d.tiene.length ? "No te falta nada." : "Escribe lo que necesitas, separado por comas."));
+  $("#comprar").hidden = !d.falta.length; $("#comprar").textContent = guardar ? "Anotado en «Compras del taller»" : "Anotar lo que falta"; $("#comprar").disabled = guardar;
+}
+$("#proyecto").onsubmit = (e) => { e.preventDefault(); comparar(false); };
+$("#comprar").onclick = () => comparar(true);
+cargar();
+</script></body></html>

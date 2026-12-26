@@ -33,7 +33,7 @@ hardware ni mueve archivos sin que se pida; los puertos seriales no se abren sol
 - [x] 12. Calculadora de taller: electrónica, engranajes, baterías, impresión
 - [ ] 13. Vuelo del cohete: análisis del registro y ventana de lanzamiento según el viento
 - [ ] 14. Monitor serial de ESP32 que explica los fallos
-- [ ] 15. Inventario de componentes: qué tengo, dónde, qué me falta
+- [x] 15. Inventario de componentes: qué tengo, dónde, qué me falta
 
 ## Día a día
 - [x] 16. En qué se va el tiempo del PC y los juegos de Steam
