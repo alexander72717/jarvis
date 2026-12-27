@@ -34,6 +34,7 @@ class RouterSinNube:
 class MemoriaFalsa:
     def guardar_mensaje(self, *a, **k): pass
     def historial(self, s, n): return [{"role": "user", "content": "hola"}]
+    def historial_visible(self, *a): return []
     def buscar(self, *a): return []
     def hechos(self, *a): return []
     def contar_usuario(self, s): return 1

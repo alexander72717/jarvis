@@ -325,6 +325,10 @@ class Agente:
         usadas = {c["function"]["name"] for m in historial[-8:] for c in (m.get("tool_calls") or [])}
         previo = next((m["content"] for m in reversed(historial[:-1]) if m["role"] == "assistant" and isinstance(m.get("content"), str)), "")
         esquemas_potentes = herramientas.esquemas(f"{texto} {previo[-300:]}", usadas)
+        hace_poco = [m for m in self.memoria.historial_visible(sesion, 20)[:-1] if time.time() - m["ts"] < 1800]
+        bambu = herramientas.pidio_bambu(texto, hace_poco)
+        if not bambu:
+            esquemas_potentes = [e for e in esquemas_potentes if e["function"]["name"] not in herramientas.ABREN_BAMBU]
         esquemas_local = herramientas.esquemas_locales()
         guia = GUIA_VISUAL if any(e["function"]["name"] == "mostrar_visual" for e in esquemas_potentes) else ""
         if guia and nivel != "local":
@@ -432,7 +436,10 @@ class Agente:
                 autorizada = None
                 ficha = herramientas.HERRAMIENTAS.get(c["name"])
                 encargo = not ajeno and candado.encargo(c["name"], args, texto)
-                if herramientas.es_peligrosa(c["name"]) or ((ajeno or ajeno_antes) and not encargo
+                if c["name"] in herramientas.ABREN_BAMBU and not bambu:  # la IA puede llamarla aunque no se le ofrezca
+                    resultado = ("No la ejecuté: abriría Bambu Studio y el usuario no habló de imprimir. Responde con lo demás y no menciones "
+                                 "las impresoras; si de verdad hacen falta, pregúntale antes.")
+                elif herramientas.es_peligrosa(c["name"]) or ((ajeno or ajeno_antes) and not encargo
                                                             and candado.pide_permiso(c["name"], args, dicho, ajeno_antes + ajeno, ficha)):
                     ok = autorizada = await confirmar(c["name"], args)
                     resultado = await herramientas.ejecutar(c["name"], args, ctx) if ok else "El usuario NO autorizó esta acción. No la ejecutes ni insistas."

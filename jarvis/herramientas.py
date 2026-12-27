@@ -182,6 +182,38 @@ def atajo(texto: str) -> tuple[str, dict] | None:
     return None
 
 
+# Estas mueven Bambu Studio: hasta para leer el estado abren su ventana con un cubito de prueba, y parece que va a imprimir
+ABREN_BAMBU = {"mirar_impresora", "abrir_en_bambu", "impresoras_3d", "impresion_3d_planear", "imprimir_3d", "estado_impresoras_3d", "controlar_impresion_3d"}
+DE_IMPRIMIR = re.compile(r"\bimprim|\bimpres(?:ion(?:es)?\b|or|[oa]s?\b)|bambu|filamento|\b3 ?d\b|\bstl\b|\b3mf\b|\bams\b|\blamina")
+QUIZA_IMPRIMIR = re.compile(r"\bpiezas?\b|\bplatos?\b|\bcopias\b|\brelleno\b|\bboquilla\b")  # en un resumen («las piezas clave») no cuentan
+NI_LO_TOQUES = re.compile(r"\bno (?:me |las? |los? )?(?:toques|abras|uses|mires|revises|imprimas|mandes)\b[^.,;]*|\bsin (?:abrir|tocar|usar|imprimir)\b[^.,;]*")
+ES_RESUMEN = re.compile(r"\bresum|\bcierre del dia\b|\bbuen[oa]s (?:dias|tardes|noches)\b|\bagenda\b|\bcalendario\b")
+ACEPTA = re.compile(r"\W*(?:si+|claro|dale|ok(?:ay)?|listo|hazlo|hagale|bueno|vale|de una|por favor|porfa)\b")
+
+
+def pidio_bambu(texto: str, antes: list[dict]) -> bool:
+    """¿Habló ÉL de imprimir? En este mensaje, en los de hace un rato, o diciendo que sí a lo que JARVIS le propuso.
+    `antes`: lo dicho hace poco, [{rol, texto}]. Que lo nombre JARVIS no cuenta."""
+    from . import impresion3d
+
+    def habla(t):
+        t = NI_LO_TOQUES.sub(" ", _sin_tildes(t))
+        return bool(DE_IMPRIMIR.search(t) or QUIZA_IMPRIMIR.search(t) and not ES_RESUMEN.search(t))
+
+    t = _sin_tildes(texto)
+    if habla(texto):
+        return True
+    if NI_LO_TOQUES.search(t):
+        return False
+    if impresion3d._trabajos():  # con una impresión suya en curso, «¿cómo va?» o «cancélala» son eso
+        return True
+    if ES_RESUMEN.search(t):
+        return False
+    if any(m["rol"] == "user" and habla(m["texto"]) for m in antes):
+        return True
+    return bool(antes and antes[-1]["rol"] == "assistant" and len(t.split()) <= 6 and ACEPTA.match(t) and habla(antes[-1]["texto"]))
+
+
 def relevantes(contexto: str, usadas: set | None = None) -> set:
     t = f" {_sin_tildes(contexto)} "  # «bórralo» y «borralo» son lo mismo
     elegidas = set(NUCLEO) | (usadas or set())

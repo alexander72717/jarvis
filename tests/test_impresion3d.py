@@ -1,6 +1,7 @@
 """Pruebas de la impresión 3D que no necesitan Bambu Studio: piezas, unidades, visor, ajustes y colores.
 Ejecutar: .venv\\Scripts\\python -m tests.test_impresion3d
 """
+import asyncio
 import json
 import struct
 import tempfile
@@ -15,6 +16,76 @@ def cubo(x0, lado, alto) -> list[float]:
          (x0, 0, alto), (x0 + lado, 0, alto), (x0 + lado, lado, alto), (x0, lado, alto)]
     caras = [(0, 2, 1), (0, 3, 2), (4, 5, 6), (4, 6, 7), (0, 1, 5), (0, 5, 4), (1, 2, 6), (1, 6, 5), (2, 3, 7), (2, 7, 6), (3, 0, 4), (3, 4, 7)]
     return [c for t in caras for k in t for c in v[k]]
+
+
+def solo_si_lo_pide():
+    """«Dame el resumen de hoy» abrió Bambu Studio con el cubito de prueba, porque horas antes JARVIS había dicho «imprimir piezas en 3D»."""
+    from jarvis import agente, analisis, herramientas as h, memoria, registro
+
+    carpeta = Path(tempfile.mkdtemp())
+    i.TRABAJOS, i.REGISTRO_TRABAJOS = carpeta, carpeta / "trabajos.json"  # sin impresiones en curso y sin tocar las reales
+    registro.ARCHIVO, analisis.ACTIVO = carpeta / "acciones.jsonl", carpeta / "activo.json"
+    dijo = lambda rol, texto: {"rol": rol, "texto": texto}  # noqa: E731
+    presume = dijo("assistant", "Puedo diseñar e imprimir piezas en 3D. ¿Qué tiene en mente?")
+    for texto, antes in (("dame el resumen del día de hoy", [dijo("user", "qué puedes hacer"), presume]), ("qué tengo pendiente", [presume]),
+                         ("dame el resumen de hoy", [dijo("user", "imprime la tapa")]), ("¿cómo va el día?", []), ("impresionante", []), ("resume las piezas clave del informe", []),
+                         ("Haz mi resumen de la mañana. No toques las impresoras 3D ni Bambu Studio. Solo lo que importe", []), ("no abras bambu", [])):
+        assert not h.pidio_bambu(texto, antes), texto
+    for texto, antes in (("¿cómo va la impresión?", []), ("resumen de las impresoras", []), ("abre el soporte en Bambu", []), ("imprímelo", []),
+                         ("en rojo", [dijo("user", "imprime la tapa"), dijo("assistant", "¿De qué color?")]), ("sí, dale", [presume]),
+                         ("no imprimas la tapa, imprime la base", []), ("mira si se acabó el filamento", [])):
+        assert h.pidio_bambu(texto, antes), texto
+    i._guardar_trabajos([{"impresora": "Taller"}])
+    assert h.pidio_bambu("¿cómo va?", []), "con una impresión en curso se refiere a eso"
+    assert not h.pidio_bambu("dame el resumen, pero no abras Bambu", []), "un «no» suyo manda siempre"
+    i._guardar_trabajos([])
+
+    ofrecidas, abiertas = [], []
+
+    class RouterFalso:  # una IA que siempre quiere mirar las impresoras, se le ofrezca o no
+        def __init__(self):
+            self.pasos = [("", [("estado_impresoras_3d", {}), ("imprimir_3d", {})]), ("Listo.", [])]
+
+        def hay_local(self):
+            return False
+
+        def cuotas_bajas(self):
+            return False
+
+        async def stream(self, _mensajes, esquemas=None, *_a, **k):
+            ofrecidas.append({e["function"]["name"] for e in (esquemas or k.get("herramientas") or [])})
+            texto, ll = self.pasos.pop(0)
+            yield {"type": "fin", "texto": texto, "proveedor": "x", "modelo": "x", "segundos": 0, "tokens": 0,
+                   "llamadas": [{"id": f"i{n}", "name": nombre, "args": json.dumps(a)} for n, (nombre, a) in enumerate(ll)]}
+
+    async def estado(_ctx):
+        abiertas.append("estado")
+        return "Taller: libre"
+
+    async def confirmar(nombre, _args):
+        abiertas.append("permiso " + nombre)
+        return False
+
+    async def emit(_ev):
+        pass
+
+    def turno(mensaje):
+        abiertas.clear(), ofrecidas.clear()
+        asyncio.run(agente.Agente(RouterFalso(), mem).responder("web", mensaje, emit, confirmar))
+        return list(abiertas)
+
+    memoria.RUTA = carpeta / "m.db"
+    mem = memoria.Memoria()
+    original, h.HERRAMIENTAS["estado_impresoras_3d"]["fn"] = h.HERRAMIENTAS["estado_impresoras_3d"]["fn"], estado
+    try:
+        for rol, t in (("user", "qué puedes hacer"), ("assistant", presume["texto"])):
+            mem.guardar_mensaje("web", {"role": rol, "content": t})
+        assert turno("dame el resumen del día de hoy") == [], "ni abre Bambu ni pide permiso para imprimir"
+        assert ofrecidas[0] and not ofrecidas[0] & h.ABREN_BAMBU, "tampoco se le ofrecen a la IA"
+        assert turno("¿cómo va la impresión?") == ["estado", "permiso imprimir_3d"] and "estado_impresoras_3d" in ofrecidas[0]
+    finally:
+        h.HERRAMIENTAS["estado_impresoras_3d"]["fn"] = original
+    print("✓ Bambu Studio solo se abre si el usuario habla de imprimir")
 
 
 def main():
@@ -89,6 +160,7 @@ def main():
     assert i._casilla_para(imp, i.color_pedido("negro"))["casilla"] == "A2"
     assert i._casilla_para({"ams": imp["ams"][:1]}, i.color_pedido("negro"))["casilla"] == "Externo"
     print("✓ nombres leídos por OCR y preferencia del AMS sobre la bobina externa")
+    solo_si_lo_pide()
     print("\nTodas las pruebas pasaron.")
 
 
