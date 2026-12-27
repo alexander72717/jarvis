@@ -214,6 +214,21 @@ def pidio_bambu(texto: str, antes: list[dict]) -> bool:
     return bool(antes and antes[-1]["rol"] == "assistant" and len(t.split()) <= 6 and ACEPTA.match(t) and habla(antes[-1]["texto"]))
 
 
+DE_CERRAR = re.compile(r"\b(?:cierr|cerr[ae]|quit[ae]|mata\b|matar|apag|sal(?:te|ir)?\b (?:de|del)\b)")
+
+
+def pidio_cerrar(texto: str, antes: list[dict]) -> bool:
+    """¿Pidió cerrar algo? Ahora, siguiendo lo anterior («y Brave también»), o aceptando lo que JARVIS le propuso."""
+    t = re.sub(r"\b(?:no|sin)\s+(?:me |te |lo |la |los |las )*(?:cierr|cerr|quit|mat|apag)[^.,;]*", " ", _sin_tildes(texto))  # «no cierres Brave»
+    if DE_CERRAR.search(t):
+        return True
+    if len(t.split()) > 6 or not antes:
+        return False
+    suyo = next((m["texto"] for m in reversed(antes) if m["rol"] == "user"), "")
+    return bool(re.search(r"\btambien\b|\btampoco\b", t) and DE_CERRAR.search(_sin_tildes(suyo))
+                or antes[-1]["rol"] == "assistant" and ACEPTA.match(t) and DE_CERRAR.search(_sin_tildes(antes[-1]["texto"])))
+
+
 def relevantes(contexto: str, usadas: set | None = None) -> set:
     t = f" {_sin_tildes(contexto)} "  # «bórralo» y «borralo» son lo mismo
     elegidas = set(NUCLEO) | (usadas or set())
@@ -780,7 +795,7 @@ def _cerrar_ventanas(programa: str) -> str:
     u = ctypes.windll.user32
     buscado = re.sub(r"[^a-z0-9]", "", programa.lower().replace("microsoft", ""))
     propias = {"jarvis", "jarvislateral"}  # títulos de las ventanas de JARVIS (normalizados)
-    cerradas, nombres = 0, set()
+    cerradas, nombres, pestanas = 0, set(), set()
 
     @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
     def una(h, _):
@@ -800,16 +815,26 @@ def _cerrar_ventanas(programa: str) -> str:
             return True
         if proc in ("python", "pythonw", "explorer"):
             return True
-        if buscado and (buscado in re.sub(r"[^a-z0-9]", "", proc) or buscado in titulo):
+        en_programa = buscado in re.sub(r"[^a-z0-9]", "", proc)
+        if buscado and not en_programa and buscado in titulo and _es_pestana(proc, b.value):
+            pestanas.add(proc)  # cerrar la ventana se llevaría todas las demás pestañas
+        elif buscado and (en_programa or buscado in titulo):
             u.PostMessageW(h, 0x0010, 0, 0)  # WM_CLOSE: igual que la X
             cerradas += 1
             nombres.add(proc)
         return True
 
     u.EnumWindows(una, 0)
+    aparte = f" «{programa}» está en una pestaña de {', '.join(sorted(pestanas))}: esa la cierra el usuario, para no llevarme las demás." if pestanas else ""
     if not cerradas:
-        return f"No encontré ninguna ventana abierta de «{programa}»."
-    return f"Cerré {cerradas} ventana(s) de {', '.join(sorted(nombres))}."
+        return aparte.strip() or f"No encontré ninguna ventana abierta de «{programa}»."
+    return f"Cerré {cerradas} ventana(s) de {', '.join(sorted(nombres))}.{aparte}"
+
+
+def _es_pestana(proc: str, titulo: str) -> bool:
+    """Una ventana de navegador con pestañas («Claude - Brave»). Las apps web instaladas no llevan el nombre del navegador al final."""
+    return proc in ("brave", "chrome", "msedge", "firefox", "opera", "vivaldi") and bool(
+        re.search(r"[-—–]\s(?:brave(?: browser)?|google chrome|microsoft\W+edge|mozilla firefox|opera|vivaldi)\W*$", titulo.lower()))
 
 
 @herramienta("energia", "Bloquear, suspender, apagar o reiniciar el PC (apagar/reiniciar esperan 60 s; 'cancelar' lo detiene).",

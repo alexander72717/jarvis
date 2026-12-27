@@ -44,7 +44,13 @@ async def turno(pasos, mensaje):
     async def emit(_ev):
         pass
 
-    originales = {n: herramientas.HERRAMIENTAS[n]["fn"] for n in ("leer_web", "olvidar")}
+    originales = {n: herramientas.HERRAMIENTAS[n]["fn"] for n in ("leer_web", "olvidar", "cerrar")}
+
+    async def cerrar(_ctx, programa):
+        hechas.append("cerrar " + programa)
+        return "cerrado"
+
+    herramientas.HERRAMIENTAS["cerrar"]["fn"] = cerrar
 
     async def leer(_ctx, url):
         hechas.append("leer_web " + url)
@@ -65,6 +71,19 @@ async def turno(pasos, mensaje):
 
 async def main():
     fin = ("Listo.", [])
+    # «prueba la conexión con Claude» terminó cerrando el navegador: solo se cierra lo que él pide cerrar
+    cierra = ("cerrar", {"programa": "Claude"})
+    assert await turno([("", [cierra]), fin], "vuelve a probar la conexión con claude") == ([], [])
+    assert await turno([("", [cierra]), ("¿Cierro también Brave?", [])], "cierra Claude") == ([], ["cerrar Claude"])
+    assert await turno([("", [cierra]), fin], "sí, dale") == ([], ["cerrar Claude"]), "aceptó lo que JARVIS le propuso"
+    assert herramientas.pidio_cerrar("y spotify también", [{"rol": "user", "texto": "quita brave"}, {"rol": "assistant", "texto": "Listo."}])
+    assert not herramientas.pidio_cerrar("dame el resumen", [{"rol": "user", "texto": "cierra brave"}, {"rol": "assistant", "texto": "Cerré Brave."}])
+    assert not herramientas.pidio_cerrar("no me cierres Brave", []) and herramientas.pidio_cerrar("no cierres Brave, ciérrame Spotify", [])
+    assert all(herramientas.pidio_cerrar(t, []) for t in ("cierra Discord", "ciérralo", "puedes cerrar Excel", "sal de Spotify", "quita Steam"))
+    for proc, titulo, es in (("brave", "Claude - Brave", True), ("brave", "Claude —\xa0Brave Browser", True), ("msedge", "Notas - Personal - Microsoft\u200b Edge", True), ("brave", "Spotify", False),
+                             ("claude", "Claude", False), ("firefox", "Mapa — Mozilla Firefox", True)):
+        assert herramientas._es_pestana(proc, titulo) == es, (proc, titulo)
+    memoria.Memoria().borrar_sesion("web")
     web, olvida = ("leer_web", {"url": "https://pan.example/receta"}), ("olvidar", {"tema": "todo"})
     pedidos, hechas = await turno([("", [web]), ("", [olvida]), fin], "lee https://pan.example/receta")
     assert pedidos == ["olvidar"] and "olvidar" not in hechas, (pedidos, hechas)

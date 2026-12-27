@@ -72,6 +72,25 @@ async def conectado() -> bool | None:
         return None
 
 
+async def _probar() -> str | None:
+    """Le pregunta algo mínimo a Claude ahora mismo. None si respondió; si no, el error. «auth status» solo mira si hay sesión guardada."""
+    def pedir():
+        r = subprocess.run([ejecutable(), "-p", "Responde solo: ok", "--output-format", "json", "--permission-mode", "plan", "--model", "haiku"],
+                           env=_entorno(), cwd=Path.home(), capture_output=True, stdin=subprocess.DEVNULL, timeout=60,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        try:
+            d = json.loads(r.stdout.decode("utf-8", errors="ignore"))
+        except ValueError:
+            return (r.stderr or r.stdout).decode("utf-8", errors="ignore")[-300:] or "no respondió nada"
+        return (d.get("result") or "error sin explicación") if d.get("is_error") or r.returncode or not d.get("result") else None
+    try:
+        return await asyncio.to_thread(pedir)
+    except subprocess.TimeoutExpired:
+        return "no respondió en un minuto"
+    except OSError as e:
+        return str(e)
+
+
 def _abrir_ventana_sesion() -> subprocess.Popen:
     """Con su propia ventana: ahí se ve el enlace y se puede pegar el código si el navegador lo pide."""
     return subprocess.Popen([ejecutable(), "auth", "login"], env=_entorno(), creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0))
@@ -131,6 +150,10 @@ def _todas() -> list[dict]:
         except ValueError:
             continue
     return sorted(out, key=lambda t: t["creada"], reverse=True)
+
+
+def _cuando(t: dict) -> str:
+    return time.strftime("%d/%m a las %H:%M", time.localtime(t["creada"]))
 
 
 def _resumen(texto: str) -> str:
@@ -202,15 +225,20 @@ def _texto_lanzada(t: dict) -> str:
             "Te aviso en tus pantallas cuando termine; mientras tanto puedes seguir hablando conmigo.")
 
 
-@herramienta("conectar_claude", "Revisa la conexión de JARVIS con Claude Code y, si la sesión está cerrada o caducó, abre en el PC la ventana "
-             "para iniciarla. Para «conéctate con Claude», «¿estás conectado a Claude?», «no te puedes conectar con Claude». Abrir claude.ai no sirve para esto.",
+@herramienta("conectar_claude", "Prueba AHORA la conexión de JARVIS con Claude Code (le hace una pregunta de verdad) y, si la sesión está cerrada o caducó, abre en el PC la ventana "
+             "para iniciarla. Para «conéctate con Claude», «prueba la conexión con Claude», «¿estás conectado a Claude?», «no te puedes conectar con Claude». Abrir claude.ai no sirve para esto.",
              solo_pc=True, palabras=("claude",))
 async def conectar_claude(ctx):
     global _entrando
     if not ejecutable():
         return SIN_INSTALAR
-    if await conectado():
-        return "Claude Code ya tiene la sesión iniciada. Si aun así falla, el error está en tareas_claude."
+    if await conectado() is not False:
+        error = await _probar()
+        if not error:
+            return (f"Probado a las {time.strftime('%H:%M')}: Claude respondió, la conexión FUNCIONA. Los errores de tareas anteriores son de antes de "
+                    "ahora; no hay nada que arreglar ni cerrar.")
+        if not CADUCADA.search(error):
+            return f"Hay sesión iniciada, pero la prueba de ahora falló: {error}"
     if ctx.canal == "celular":
         return "La sesión de Claude está cerrada y se inicia en el PC: allí, dígame «conéctate con Claude»."
     if _entrando and not _entrando.done():
@@ -281,18 +309,26 @@ async def seguir_con_claude(ctx, mensaje, tarea=None):
         return str(e)
 
 
+def _dice(t: dict) -> str:
+    """La respuesta de una tarea. Un error de sesión es de aquel momento: sin la hora, se cuenta como si siguiera pasando."""
+    r = t.get("respuesta") or ""
+    if t["estado"] == "error" and (r == SIN_SESION or CADUCADA.search(r)):
+        return "falló entonces porque la sesión estaba caducada; para saber si AHORA funciona, usa conectar_claude"
+    return r
+
+
 @herramienta("tareas_claude", "Muestra las tareas que JARVIS le pasó a Claude Code: cuáles siguen trabajando y la respuesta "
-             "completa de las terminadas.", {"tarea": P("string", "id para ver una respuesta completa (opcional)")}, solo_pc=True)
+             "completa de las terminadas. Es historial: no dice si la conexión funciona ahora (eso es conectar_claude).", {"tarea": P("string", "id para ver una respuesta completa (opcional)")}, solo_pc=True)
 async def tareas_claude(ctx, tarea=None):
     todas = _todas()
     if tarea:
         t = next((x for x in todas if x["id"] == tarea), None)
-        return f"#{t['id']} «{t['titulo']}» ({t['estado']}):\n{t.get('respuesta') or '(sin respuesta aún)'}" if t else "No existe esa tarea."
+        return f"#{t['id']} «{t['titulo']}» ({t['estado']}, del {_cuando(t)}):\n{_dice(t) or '(sin respuesta aún)'}" if t else "No existe esa tarea."
     if not todas:
         return "Todavía no le he pasado tareas a Claude."
     lineas = []
     for t in todas[:8]:
         dur = f", {round(((t.get('fin') or time.time()) - t.get('inicio', t['creada'])) / 60)} min" if t.get("inicio") else ""
-        lineas.append(f"- #{t['id']} «{t['titulo']}» — {t['estado']}{dur}" +
-                      (f": {_resumen(t.get('respuesta', ''))}" if t["estado"] != "trabajando" else ""))
+        lineas.append(f"- #{t['id']} «{t['titulo']}» — {t['estado']}{dur}, del {_cuando(t)}" +
+                      (f": {_resumen(_dice(t))}" if t["estado"] != "trabajando" else ""))
     return "\n".join(lineas)

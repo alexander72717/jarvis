@@ -5,6 +5,7 @@ import asyncio
 import json
 import os
 import tempfile
+import time
 from pathlib import Path
 
 from jarvis import claude_code as c
@@ -74,7 +75,21 @@ def main():
             await c.preguntar_a_claude(ctx, "hola")
             await asyncio.gather(*c.TAREAS.values())
             assert c._todas()[0]["respuesta"] == espera, c._todas()[0]
-        assert await c.conectar_claude(ctx) == "Claude Code ya tiene la sesión iniciada. Si aun así falla, el error está en tareas_claude."
+        # un error de sesión viejo no se cuenta como de ahora (JARVIS dijo que seguía sin conectarse leyendo uno de antes del arreglo)
+        caida = next(t for t in c._todas() if t["respuesta"] == c.SIN_SESION)
+        for texto in (await c.tareas_claude(ctx), await c.tareas_claude(ctx, caida["id"])):
+            assert "falló entonces" in texto and time.strftime("%d/%m a las") in texto, texto
+        fallo = [None]
+
+        async def probar():
+            return fallo[0]
+
+        c._probar = probar
+        assert "FUNCIONA" in await c.conectar_claude(ctx)
+        fallo[0] = "Límite de uso alcanzado"
+        assert "Límite de uso" in await c.conectar_claude(ctx), "con sesión pero con otro error, se dice cuál"
+        fallo[0] = "OAuth token has been revoked"  # hay sesión guardada pero ya no vale: toca entrar otra vez
+        assert "en el PC" in await c.conectar_claude(Contexto(router=None, memoria=None, canal="celular", sesion="web"))
         sesion[0], antes = False, len(llamadas)
         assert await c.preguntar_a_claude(ctx, "hola") == await c.encargar_a_claude(ctx, "x") == await c.seguir_con_claude(ctx, "x") == c.SIN_SESION
         assert len(llamadas) == antes, "sin sesión no promete que ya está trabajando"

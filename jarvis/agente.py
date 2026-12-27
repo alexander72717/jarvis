@@ -439,6 +439,8 @@ class Agente:
                 if c["name"] in herramientas.ABREN_BAMBU and not bambu:  # la IA puede llamarla aunque no se le ofrezca
                     resultado = ("No la ejecuté: abriría Bambu Studio y el usuario no habló de imprimir. Responde con lo demás y no menciones "
                                  "las impresoras; si de verdad hacen falta, pregúntale antes.")
+                elif c["name"] == "cerrar" and not herramientas.pidio_cerrar(texto, hace_poco):
+                    resultado = "No cerré nada: el usuario no pidió cerrar ningún programa. Si de verdad hace falta, pregúntale antes."
                 elif herramientas.es_peligrosa(c["name"]) or ((ajeno or ajeno_antes) and not encargo
                                                             and candado.pide_permiso(c["name"], args, dicho, ajeno_antes + ajeno, ficha)):
                     ok = autorizada = await confirmar(c["name"], args)
