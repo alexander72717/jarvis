@@ -15,6 +15,7 @@ import logging
 import os
 import re
 import shutil
+import subprocess
 import time
 import uuid
 from pathlib import Path
@@ -44,6 +45,48 @@ def ejecutable() -> str | None:
 
 SIN_INSTALAR = ("Claude Code no está instalado en el PC. Instálalo una vez en PowerShell con "
                 "«irm https://claude.ai/install.ps1 | iex», abre una terminal nueva, escribe «claude» e inicia sesión con tu cuenta.")
+
+
+SIN_SESION = ("La sesión de Claude Code en este PC está cerrada o caducó. Se arregla diciendo «conéctate con Claude»: se abre una ventana y el usuario "
+              "aprueba el acceso (herramienta conectar_claude). Entrar a claude.ai en el navegador NO sirve: es otra sesión.")
+CADUCADA = re.compile(r"not logged in|/login|failed to authenticate|authentication_error|oauth (?:session|token)[^.]{0,40}(?:expired|revoked|invalid)|invalid (?:api key|bearer|authentication)", re.I)
+_entrando: asyncio.Task | None = None  # la ventana de inicio de sesión abierta
+
+
+def _entorno() -> dict:
+    """Si JARVIS se arrancó desde una sesión de Claude Code, hereda variables que apuntan a ella: Claude usaría esa conexión y no la tuya."""
+    return {k: v for k, v in os.environ.items()
+            if not re.match(r"CLAUDE|ANTHROPIC_|AI_AGENT$", k, re.I) or k.upper() in ("CLAUDE_CONFIG_DIR", "CLAUDE_CODE_GIT_BASH_PATH")}
+
+
+async def conectado() -> bool | None:
+    """¿Hay sesión iniciada? None si no se pudo saber (entonces se intenta igual)."""
+    def mirar():
+        r = subprocess.run([ejecutable(), "auth", "status"], env=_entorno(), capture_output=True, stdin=subprocess.DEVNULL, timeout=15,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        return json.loads(r.stdout.decode("utf-8", errors="ignore")).get("loggedIn")
+    try:
+        return await asyncio.to_thread(mirar)
+    except Exception as e:  # noqa: BLE001 - una versión sin «auth status» no debe impedir usarlo
+        log.info("no pude ver la sesión de Claude: %s", e)
+        return None
+
+
+def _abrir_ventana_sesion() -> subprocess.Popen:
+    """Con su propia ventana: ahí se ve el enlace y se puede pegar el código si el navegador lo pide."""
+    return subprocess.Popen([ejecutable(), "auth", "login"], env=_entorno(), creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0))
+
+
+async def _esperar_sesion(proc):
+    limite = time.time() + 600
+    while proc.poll() is None and time.time() < limite:
+        await asyncio.sleep(1)
+    if proc.poll() is None:
+        proc.kill()
+    listo = await conectado()
+    if AVISAR:
+        await AVISAR("🤖 Claude ya está conectado; puede volver a pedirme lo que necesitaba." if listo else
+                     "🤖 Claude sigue sin conectarse: no se completó el inicio de sesión. Diga «conéctate con Claude» para intentarlo otra vez.")
 
 
 def _carpeta(nombre: str | None) -> Path:
@@ -107,7 +150,7 @@ async def _correr(t: dict):
     t.update(estado="trabajando", inicio=time.time())
     _guardar(t)
     try:
-        proc = await asyncio.create_subprocess_exec(*args, cwd=t["carpeta"], stdout=asyncio.subprocess.PIPE,
+        proc = await asyncio.create_subprocess_exec(*args, cwd=t["carpeta"], env=_entorno(), stdout=asyncio.subprocess.PIPE,
                                                     stderr=asyncio.subprocess.PIPE, stdin=asyncio.subprocess.DEVNULL)
         salida, error = await asyncio.wait_for(proc.communicate(), LIMITE)
         try:
@@ -117,8 +160,8 @@ async def _correr(t: dict):
         texto = r.get("result") or ""
         t.update(estado="error" if r.get("is_error") else "lista", respuesta=texto, sesion=r.get("session_id") or t.get("sesion"),
                  negados=[d.get("tool_name") for d in r.get("permission_denials") or []], fin=time.time())
-        if "Not logged in" in texto or "/login" in texto:
-            t["respuesta"] = "Claude Code no tiene la sesión iniciada: abre una terminal, escribe «claude» e inicia sesión."
+        if t["estado"] == "error" and CADUCADA.search(texto):  # solo si falló: una respuesta buena puede hablar de OAuth
+            t["respuesta"] = SIN_SESION
     except asyncio.TimeoutError:
         proc.kill()
         t.update(estado="error", respuesta=f"Claude tardó más de {LIMITE // 60} min y detuve la tarea.", fin=time.time())
@@ -134,6 +177,13 @@ async def _correr(t: dict):
         aviso = f"🤖 Claude no pudo con «{t['titulo']}»: {_resumen(t['respuesta'])}"
     if AVISAR and not t.get("callado"):  # la mejora nocturna avisa ella misma, por la mañana
         await AVISAR(aviso)
+
+
+async def _impedimento() -> str | None:
+    """Lo que impide usar Claude ahora mismo, dicho antes de prometer que ya está trabajando."""
+    if not ejecutable():
+        return SIN_INSTALAR
+    return SIN_SESION if await conectado() is False else None
 
 
 def _lanzar(pedido: str, carpeta: str | None, modo: str, sesion: str | None = None, titulo: str | None = None, callado: bool = False) -> dict:
@@ -152,6 +202,28 @@ def _texto_lanzada(t: dict) -> str:
             "Te aviso en tus pantallas cuando termine; mientras tanto puedes seguir hablando conmigo.")
 
 
+@herramienta("conectar_claude", "Revisa la conexión de JARVIS con Claude Code y, si la sesión está cerrada o caducó, abre en el PC la ventana "
+             "para iniciarla. Para «conéctate con Claude», «¿estás conectado a Claude?», «no te puedes conectar con Claude». Abrir claude.ai no sirve para esto.",
+             solo_pc=True, palabras=("claude",))
+async def conectar_claude(ctx):
+    global _entrando
+    if not ejecutable():
+        return SIN_INSTALAR
+    if await conectado():
+        return "Claude Code ya tiene la sesión iniciada. Si aun así falla, el error está en tareas_claude."
+    if ctx.canal == "celular":
+        return "La sesión de Claude está cerrada y se inicia en el PC: allí, dígame «conéctate con Claude»."
+    if _entrando and not _entrando.done():
+        return "La ventana para iniciar sesión ya está abierta: falta aprobar el acceso en el navegador."
+    try:
+        proc = _abrir_ventana_sesion()  # sin ceder el turno: dos pedidos a la vez no abren dos ventanas
+    except OSError as e:
+        return f"No pude abrir la ventana de inicio de sesión: {e}"
+    _entrando = asyncio.create_task(_esperar_sesion(proc))
+    return ("Abrí la ventana de inicio de sesión de Claude Code y el navegador. Falta que el usuario apruebe el acceso con su cuenta; si la página "
+            "le da un código, lo pega en esa ventana. Todavía NO está conectado: le aviso cuando lo esté.")
+
+
 @herramienta("preguntar_a_claude", "Le pasa a Claude Code (IA experta, con tu cuenta de Claude, no la API) una pregunta o "
              "análisis complejo que te supera: revisar o explicar un proyecto o código, encontrar un error, planear cómo hacer "
              "algo difícil, investigar a fondo. Solo lee, no cambia nada. Corre en segundo plano y avisa al terminar.",
@@ -159,6 +231,8 @@ def _texto_lanzada(t: dict) -> str:
               "carpeta": P("string", "Carpeta o proyecto donde trabajar, ej. 'jarvis', 'proyecto smurfit' (opcional)")},
              ["pedido"], solo_pc=True)
 async def preguntar_a_claude(ctx, pedido, carpeta=None):
+    if no := await _impedimento():
+        return no
     try:
         return _texto_lanzada(_lanzar(pedido, carpeta, "consultar"))
     except Exception as e:  # noqa: BLE001
@@ -173,6 +247,8 @@ async def preguntar_a_claude(ctx, pedido, carpeta=None):
               "continuar": P("string", "id de una tarea anterior para seguir esa misma conversación (opcional)")},
              ["pedido"], peligrosa=True, solo_pc=True)
 async def encargar_a_claude(ctx, pedido, carpeta=None, continuar=None):
+    if no := await _impedimento():
+        return no
     previa = next((t for t in _todas() if t["id"] == continuar), None) if continuar else None
     try:
         if previa:
@@ -190,6 +266,8 @@ async def encargar_a_claude(ctx, pedido, carpeta=None, continuar=None):
              {"mensaje": P("string", "Lo que hay que decirle a Claude"),
               "tarea": P("string", "id de la tarea (de tareas_claude); vacío = la última")}, ["mensaje"], solo_pc=True)
 async def seguir_con_claude(ctx, mensaje, tarea=None):
+    if no := await _impedimento():
+        return no
     previas = [t for t in _todas() if t.get("sesion")]
     t = next((x for x in previas if x["id"] == tarea), None) if tarea else (previas[0] if previas else None)
     if not t:

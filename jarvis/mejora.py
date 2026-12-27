@@ -205,8 +205,8 @@ async def revisar(dia: str, memoria=None) -> dict:
     texto = texto_informe(inf)
     e["informe"] = texto
     rama = f"mejora/{dia}"
-    if not claude_code.ejecutable():
-        e.update(estado="falló", resumen="Claude Code no está instalado en el PC.")
+    if no := await claude_code._impedimento():
+        e.update(estado="falló", resumen=no)
         _guardar(e)
         return e
     await asyncio.to_thread(_quitar_arbol)
